@@ -1,0 +1,52 @@
+env_id: "LunarLander-v2"
+
+observation_space_desc: |
+  ## Observation Space – 8-dimensional vector
+  
+  The observation is an 8D continuous vector:
+  
+  - **state[0]** x position (horizontal coordinate)
+  - **state[1]** y position (vertical coordinate)
+  - **state[2]** x velocity (horizontal velocity)
+  - **state[3]** y velocity (vertical velocity)
+  - **state[4]** angle (lander orientation in radians)
+  - **state[5]** angular velocity
+  - **state[6]** left leg contact (boolean: 1 if leg touching ground, 0 otherwise)
+  - **state[7]** right leg contact (boolean: 1 if leg touching ground, 0 otherwise)
+
+action_space_desc: |
+  ## Action Space – 4 discrete actions
+  
+  The agent can take one of 4 discrete actions:
+  - **0** do nothing
+  - **1** fire left orientation engine
+  - **2** fire main engine
+  - **3** fire right orientation engine
+
+fitness_threshold: 200.0
+
+success_criteria: |
+  The agent must achieve an average fitness score >= 200.0 over 100 evaluation episodes.
+  Fitness is calculated based on:
+  - Landing between the flags (+100 to +140 points)
+  - Soft landing (each leg contact +10 points)
+  - Fuel consumption penalty (each engine fire -0.3 points)
+  - Crashing penalty (-100 points)
+
+max_eval_steps: 1000
+eval_episodes: 5
+initial_timesteps: 100000
+
+reward_design_tips: |
+  - Reward smooth descent (low vertical velocity near ground)
+  - Penalize excessive horizontal velocity
+  - Reward landing between the flags (x position near 0)
+  - Penalize fuel consumption (engine usage)
+  - Reward both legs touching ground simultaneously
+  - Consider angle stability (angle near 0)
+
+common_pitfalls: |
+  - Overly penalizing engine use can prevent the lander from controlling descent
+  - Ignoring angle can lead to tipping over
+  - Not rewarding leg contact can result in crashes
+  - Reward scale should be in hundreds, not thousands

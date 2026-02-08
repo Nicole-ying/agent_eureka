@@ -1,0 +1,46 @@
+env_id: "CartPole-v1"
+
+observation_space_desc: |
+  ## Observation Space – 4-dimensional vector
+  
+  The observation is a 4D continuous vector:
+  
+  - **state[0]** cart position (range: -4.8 to 4.8)
+  - **state[1]** cart velocity (range: -Inf to Inf)
+  - **state[2]** pole angle in radians (range: -0.418 to 0.418, ~24 degrees)
+  - **state[3]** pole angular velocity (range: -Inf to Inf)
+
+action_space_desc: |
+  ## Action Space – 2 discrete actions
+  
+  The agent can take one of 2 discrete actions:
+  - **0** push cart to the left
+  - **1** push cart to the right
+
+fitness_threshold: 475.0
+
+success_criteria: |
+  The agent must achieve an average fitness score >= 475.0 over 100 evaluation episodes.
+  An episode ends when:
+  - Pole angle exceeds ±12 degrees
+  - Cart position exceeds ±2.4
+  - Episode length reaches 500 steps
+  
+  Fitness is the episode length (number of steps the pole stays upright).
+
+max_eval_steps: 500
+eval_episodes: 5
+initial_timesteps: 50000
+
+reward_design_tips: |
+  - Reward keeping the pole upright (small angle)
+  - Reward keeping the cart near center (small position)
+  - Penalize large angular velocity (instability)
+  - Consider rewarding survival time
+  - Balance between position and angle control
+
+common_pitfalls: |
+  - Overly penalizing cart position can prevent necessary movements
+  - Ignoring angular velocity can lead to oscillations
+  - Not balancing position and angle rewards can cause one-sided behavior
+  - Reward scale should match episode length (hundreds)

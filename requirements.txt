@@ -1,0 +1,28 @@
+# Agentic Eureka MVP - Dependencies
+
+# Core RL libraries
+gymnasium[box2d]==0.29.1
+stable-baselines3==2.1.0
+numpy>=1.24.0
+
+# PyTorch (for PPO)
+torch>=2.0.0
+
+# LLM interface
+requests>=2.31.0  # 必需：用于 HTTP API 调用
+
+# Ollama (推荐，用于本地模型)
+ollama>=0.1.0  # 可选：更方便的 Ollama Python 客户端
+
+# Configuration
+pyyaml>=6.0.0  # 必需：用于加载环境配置
+
+# Utils
+pandas>=2.0.0
+matplotlib>=3.7.0
+imageio>=2.31.0
+ddgs>=0.1.0  # 用于真实联网搜索（DuckDuckGo）
+
+# Development
+pytest>=7.4.0
+black>=23.7.0

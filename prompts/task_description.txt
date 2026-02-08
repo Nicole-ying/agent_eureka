@@ -1,0 +1,59 @@
+# BipedalWalker-v3 Environment - Complete Task Description
+
+## Environment Overview
+
+BipedalWalker-v3 is a classic reinforcement learning environment. The goal is to train a biped robot to walk forward.
+
+**Environment variants:**
+- **Normal:** mildly uneven terrain
+- **Hardcore:** ladders, stumps, pits, and other obstacles
+
+**Success criteria:**
+- Normal: score ≥ 300 within 1600 steps
+- Hardcore: score ≥ 300 within 2000 steps
+
+**This project uses:** Normal (BipedalWalker-v3)
+
+---
+
+## Observation Space – 24-dimensional vector
+
+The observation is a 24D continuous vector that captures posture, velocities, joint states, and terrain sensing:
+
+### Hull state (indices 0–3)
+- **state[0]** hull angle (rad), range [-π, π]; 0 = level
+- **state[1]** hull angular velocity, range [-5.0, 5.0] (normalized)
+- **state[2]** horizontal velocity ⭐ key metric, range [-5.0, 5.0]; forward (right) speed, normalized
+- **state[3]** vertical velocity, range [-5.0, 5.0] (normalized)
+
+### First leg (right) – indices 4–8
+- **state[4]** right hip angle, range [-π, π]
+- **state[5]** right hip angular velocity, range [-5.0, 5.0]
+- **state[6]** right knee angle, range [-π, π]
+- **state[7]** right knee angular velocity, range [-5.0, 5.0]
+- **state[8]** right leg ground contact (0/1)
+
+### Second leg (left) – indices 9–13
+- **state[9]** left hip angle
+- **state[10]** left hip angular velocity
+- **state[11]** left knee angle
+- **state[12]** left knee angular velocity
+- **state[13]** left leg ground contact
+
+### Lidar – indices 14–23
+- **state[14–23]** ten lidar range fractions, each in [0.0, 1.0], sensing terrain ahead
+
+---
+
+## Action Space – 4D continuous actions
+
+Each action component is in [-1, 1], controlling motor torque of four joints:
+- **action[0]** right hip torque
+- **action[1]** right knee torque
+- **action[2]** left hip torque
+- **action[3]** left knee torque
+
+**Motor parameters:**
+- Max torque: 80 (MOTORS_TORQUE)
+- Hip speed: 4 (SPEED_HIP)
+- Knee speed: 6 (SPEED_KNEE)

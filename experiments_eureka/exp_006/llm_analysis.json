@@ -1,0 +1,9 @@
+{
+  "exp_folder": "exp_006",
+  "llm_analysis": "**根本原因**  \n1. **前进奖励权重过低**：`w_forward = 5.0` 与 1600 步的生存奖励 32 相比，单步前进奖励只有 0.05（若 `forward_reward≈0.01`）。如果机器人只做极小步幅，累计前进奖励很难抵消负奖励，导致总收益偏低。  \n2. **无进度惩罚过重**：`w_no_progress = -0.1` 在大多数步长里（大约 95% 的时间）`forward_reward < 0.01`，每步就扣 0.1，累计近 -160。  \n3. **跌倒惩罚逻辑错误**：`fall_penalty = -abs(hull_angle)`，随后 `w_fall * fall_penalty = -1.0 * (-abs) = +abs`，实际上给跌倒的动作奖励，而不是惩罚。  \n4. **能量惩罚未归一化**：`energy_penalty = sum(abs(a))` 在动作幅度较大时会产生数值过大，虽然 `w_energy` 很小，但仍可能让代理倾向于保持静止。  \n5. **奖励构成冲突**：前进奖励与无进度惩罚、跌倒奖励互相抵消，导致代理难以找到“向前走”这一优先行为。\n\n---\n\n**具体问题**\n\n| 组件 | 问题描述 | 影响 |\n|------|----------|------|\n| forward_reward | 权重 5.0 过低 | 无法驱动长期前进 |\n| no_progress_penalty | 触发条件宽松且惩罚大 | 过度惩罚细微动作 |\n| fall_penalty | 取负值导致奖励 | 可能鼓励倾斜/跌倒 |\n| energy_penalty | 未归一化 | 可能导致不必要的能量消耗 |\n| overall weighting | 多重奖励互相抵消 | 训练过程不稳定，fitness 低 |\n\n---\n\n**改进建议（可直接落地的代码调整）**\n\n1. **提升前进奖励**  \n   ```python\n   w_forward = 15.0   # 先把权重翻倍，显著放大前进收益\n   ```\n\n2. **减小/去掉无进度惩罚**  \n   ```python\n   w_no_progress = -0.01   # 或者直接注释掉该条\n   no_progress_penalty = -0.01 if forward_reward < 0.01 else 0.0\n   ```\n\n3. **修正跌倒惩罚**  \n   ```python\n   fall_penalty = abs(hull_angle) if abs(hull_angle) > 0.5 else 0.0   # 正值惩罚\n   w_fall = -1.0\n   ```\n\n4. **归一化能量惩罚**  \n   ```python\n   energy_penalty = sum(abs(a) for a in action) / len(action)   # 平均力矩\n   w_energy = -0.0001\n   ```\n\n5. **微调生存奖励**  \n   ```python\n   w_survival = 0.01   # 让生存奖励与前进奖励相近，避免过度鼓励“待机”\n   ```\n\n6. **可选：加入距离阈值奖励**  \n   ```python\n   if pos[0] > 200.0:  # 达到一定距离后额外奖励\n       distance_bonus = 5.0\n   else:\n       distance_bonus = 0.0\n   ```\n\n将上述修改逐步叠加，每次重新训练后观察 `Avg Fitness Score` 的变化。通过逐步放大前进奖励、削弱无进度惩罚以及修正跌倒逻辑，代理更易学到“向前走”这一核心行为，进而把 fitness 提升至目标值（≥300）。",
+  "metrics": {
+    "avg_fitness": -142.30910159139952,
+    "avg_reward": 2146.3172824926396,
+    "avg_episode_length": 1600.0
+  }
+}
