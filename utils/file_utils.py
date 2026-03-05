@@ -21,7 +21,24 @@ def ensure_dirs():
     os.makedirs(os.path.dirname(config.SUMMARY_CSV), exist_ok=True)
     
     # 如果 summary.csv 不存在，创建并写入表头
-    summary_fieldnames = ["exp_folder", "avg_reward", "avg_fitness", "timesteps", "seed", "timestamp"]
+    # 说明：字段可扩展；新增的评估方差诊断字段用于快速识别“偶发翻车”
+    summary_fieldnames = [
+        "exp_folder",
+        "avg_reward",
+        "std_reward",
+        "min_reward",
+        "max_reward",
+        "avg_fitness",
+        "std_fitness",
+        "min_fitness",
+        "max_fitness",
+        "worst_episode_length",
+        "best_episode_length",
+        "timesteps",
+        "eval_episodes",
+        "seed",
+        "timestamp",
+    ]
     summary_path = config.SUMMARY_CSV
     
     if not os.path.exists(summary_path) or os.path.getsize(summary_path) == 0:
@@ -156,8 +173,24 @@ def update_summary(csv_path, record):
     if directory and not os.path.exists(directory):
         os.makedirs(directory, exist_ok=True)
     
-    # 🔧 修复：固定字段顺序，确保 header 和数据一致
-    fieldnames = ["exp_folder", "avg_reward", "avg_fitness", "timesteps", "seed", "timestamp"]
+    # 🔧 固定字段顺序，确保 header 和数据一致
+    fieldnames = [
+        "exp_folder",
+        "avg_reward",
+        "std_reward",
+        "min_reward",
+        "max_reward",
+        "avg_fitness",
+        "std_fitness",
+        "min_fitness",
+        "max_fitness",
+        "worst_episode_length",
+        "best_episode_length",
+        "timesteps",
+        "eval_episodes",
+        "seed",
+        "timestamp",
+    ]
     
     # 检查文件是否存在或为空
     file_exists = os.path.exists(csv_path) and os.path.getsize(csv_path) > 0

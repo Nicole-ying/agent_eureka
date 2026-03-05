@@ -252,6 +252,41 @@ def train_and_evaluate(
         record_gif=record_gif,
         gif_path=os.path.join(exp_path, "eval.gif") if record_gif else None
     )
+
+    # 评估方差诊断（用于快速判断是否存在“偶发翻车”）
+    fitness_scores = eval_results.get('fitness_scores', []) or []
+    rewards = eval_results.get('rewards', []) or []
+    episode_lengths = eval_results.get('episode_lengths', []) or []
+
+    worst_idx = None
+    best_idx = None
+    if len(fitness_scores) > 0:
+        worst_idx = int(np.argmin(np.asarray(fitness_scores)))
+        best_idx = int(np.argmax(np.asarray(fitness_scores)))
+
+    min_fitness = float(np.min(fitness_scores)) if len(fitness_scores) > 0 else None
+    max_fitness = float(np.max(fitness_scores)) if len(fitness_scores) > 0 else None
+    min_reward = float(np.min(rewards)) if len(rewards) > 0 else None
+    max_reward = float(np.max(rewards)) if len(rewards) > 0 else None
+    worst_episode_length = int(episode_lengths[worst_idx]) if worst_idx is not None and worst_idx < len(episode_lengths) else None
+    best_episode_length = int(episode_lengths[best_idx]) if best_idx is not None and best_idx < len(episode_lengths) else None
+
+    # 控制台打印：均值/方差 + min/max（更好定位“掉队 episode”）
+    try:
+        print(
+            "   📈 Eval fitness: "
+            f"{eval_results['avg_fitness']:.2f}±{eval_results['std_fitness']:.2f} "
+            f"(min={min_fitness:.2f}, max={max_fitness:.2f})"
+        )
+        if worst_idx is not None and best_idx is not None:
+            print(
+                "      worst_ep: "
+                f"idx={worst_idx}, fitness={fitness_scores[worst_idx]:.2f}, len={worst_episode_length}; "
+                "best_ep: "
+                f"idx={best_idx}, fitness={fitness_scores[best_idx]:.2f}, len={best_episode_length}"
+            )
+    except Exception:
+        pass
     
     # 关闭环境
     env.close()
@@ -270,6 +305,20 @@ def train_and_evaluate(
         "seed": seed,
         "env_id": env_unique_id,
     }
+
+    # 🔎 评估方差附加指标（便于 summary.csv & trend 分析工具使用）
+    result.update(
+        {
+            "min_reward": min_reward,
+            "max_reward": max_reward,
+            "min_fitness": min_fitness,
+            "max_fitness": max_fitness,
+            "worst_eval_index": worst_idx,
+            "best_eval_index": best_idx,
+            "worst_episode_length": worst_episode_length,
+            "best_episode_length": best_episode_length,
+        }
+    )
     
     # 🔑 添加奖励组件统计（如果存在）
     if 'reward_components' in eval_results:

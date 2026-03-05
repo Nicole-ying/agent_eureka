@@ -20,6 +20,149 @@ from utils.file_utils import list_experiments
 _PROMPT_RUN_DIR: Optional[str] = None
 
 
+def _normalize_decision(raw: Any, response_text: str = "") -> Dict[str, Any]:
+    """Normalize common LLM response schemas into {tool, args, reason}.
+
+    The project prompt asks for:
+      {"tool": "...", "args": {...}, "reason": "..."}
+
+    In practice, models often output variants such as:
+      - {"name": "train", "arguments": {...}}
+      - {"tool_name": "analyze_result", "experiment_name": "exp_001"}
+      - {"tool": "train_model"}  (missing args)
+
+    This helper makes the executor more robust and reduces "missing required positional argument" failures.
+    """
+    if not isinstance(raw, dict):
+        return {"tool": "get_global_info", "args": {}, "reason": "Invalid LLM decision type"}
+
+    tool = (
+        raw.get("tool")
+        or raw.get("tool_name")
+        or raw.get("name")
+        or raw.get("action")
+        or ""
+    )
+    tool = str(tool).strip()
+
+    # Common aliasing / hallucinations
+    if tool in {"train", "training", "run_train"}:
+        tool = "train_model"
+    if tool in {"analyze", "analyze_experiment"}:
+        tool = "analyze_result"
+
+    args = raw.get("args")
+    if args is None:
+        args = raw.get("arguments")
+    if args is None:
+        args = raw.get("parameters")
+    if args is None:
+        args = {}
+
+    # Some models put parameters at top-level
+    if not isinstance(args, dict):
+        # Common pattern: args: ["exp_008"]
+        if isinstance(args, list) and args:
+            if tool in {"analyze_result", "smart_reflection"}:
+                args = {"exp_folder": str(args[0])}
+            else:
+                args = {}
+        else:
+            args = {}
+
+    reason = (
+        raw.get("reason")
+        or raw.get("rationale")
+        or raw.get("why")
+        or ""
+    )
+    if reason is None:
+        reason = ""
+    reason = str(reason)
+
+    # Tool-specific arg normalization
+    # Capture planning fields if model emits them at top-level
+    plan_payload = None
+    if "plan" in raw:
+        plan_payload = raw.get("plan")
+    else:
+        # common alternatives
+        for k in ("hypothesis", "change", "changes", "expected", "expected_effect"):
+            if k in raw:
+                plan_payload = {k: raw.get(k)}
+                break
+
+    if plan_payload is not None and isinstance(args, dict):
+        meta = args.get("_plan")
+        if not isinstance(meta, dict):
+            meta = {}
+        if isinstance(plan_payload, dict):
+            meta.update(plan_payload)
+        else:
+            meta["plan"] = str(plan_payload)
+        args["_plan"] = meta
+
+    if tool == "train_model":
+        # Various key names for the reward code
+        if "compute_reward" not in args:
+            for key in ("reward_code", "reward", "reward_function", "reward_func", "code", "compute_reward_code"):
+                if key in args and isinstance(args.get(key), str) and args[key].strip():
+                    args["compute_reward"] = args[key]
+                    break
+
+        # If still missing, try to extract from raw response text
+        if "compute_reward" not in args or not isinstance(args.get("compute_reward"), str) or not args["compute_reward"].strip():
+            if isinstance(response_text, str) and "def compute_reward" in response_text:
+                start = response_text.find("def compute_reward")
+                candidate = response_text[start:]
+
+                # If the code is embedded as an escaped JSON string, unescape common sequences.
+                if "\\n" in candidate and "\n" not in candidate[:200]:
+                    candidate = (
+                        candidate.replace("\\r", "")
+                        .replace("\\n", "\n")
+                        .replace("\\t", "\t")
+                        .replace('\\"', '"')
+                    )
+
+                # Trim obvious JSON tail if present
+                for tail in ('"}', '"},', '"\n}', '"\n},'):
+                    if tail in candidate:
+                        candidate = candidate.split(tail, 1)[0]
+                        break
+
+                args["compute_reward"] = candidate.strip()
+
+    if tool in {"analyze_result", "smart_reflection"}:
+        if "exp_folder" not in args:
+            for key in ("experiment", "experiment_name", "exp", "folder"):
+                if key in raw:
+                    args["exp_folder"] = str(raw[key])
+                    break
+        if "exp_folder" not in args and isinstance(response_text, str):
+            import re
+
+            m = re.search(r"exp_\d{3}", response_text)
+            if m:
+                args["exp_folder"] = m.group(0)
+
+    if tool == "get_best_experiments":
+        if "top_n" not in args:
+            for key in ("n", "k", "top"):
+                if key in args:
+                    try:
+                        args["top_n"] = int(args[key])
+                    except Exception:
+                        pass
+                    break
+
+    if tool == "analyze_trend":
+        if "window_size" in raw and "window_size" not in args:
+            args["window_size"] = raw["window_size"]
+
+    return {"tool": tool, "args": args, "reason": reason}
+
+
 def _get_prompt_run_dir() -> str:
     """返回本次运行的 prompt 保存目录，按时间戳分组，避免不同 run 混在一起。"""
     global _PROMPT_RUN_DIR
@@ -114,6 +257,10 @@ Design a reward function for {config.ENV_ID} to reach fitness >= {config.SUCCESS
 
 # Output format
 Return JSON: {{"tool": "<tool_name>", "args": {{}}, "reason": "<why>"}}
+
+# Hard rules
+- If tool is "train_model", args.compute_reward is REQUIRED (non-empty Python code string). Returning only {"tool":"train_model"} is INVALID.
+- If tool is "analyze_result", args.exp_folder is REQUIRED.
 
 Note: Using fallback prompt because prompts/system_prompt_simplified.txt is missing.
 """
@@ -309,6 +456,22 @@ def decide_action(perception: Dict[str, Any]) -> Dict[str, Any]:
         决策字典 (tool, args, reason)
     """
     external_context = perception.get("external_context", {})
+
+    # Bootstrap perception: force get_global_info once when not cached.
+    try:
+        memory = perception.get("memory")
+        if memory and hasattr(memory, "has_context"):
+            if not memory.has_context("global_info"):
+                # Only do this early to avoid interrupting later iterations.
+                # This also helps when resuming with existing experiments but empty cached_context.
+                if perception.get("iteration", 1) <= 1:
+                    return {
+                        "tool": "get_global_info",
+                        "args": {},
+                        "reason": "Bootstrap perception: global_info not cached",
+                    }
+    except Exception:
+        pass
     
     # 从 config 获取环境 ID（如果有的话）
     env_id = getattr(config, 'ENV_ID', None)
@@ -352,6 +515,9 @@ def decide_action(perception: Dict[str, Any]) -> Dict[str, Any]:
     
     # 解析JSON
     decision = safe_parse_json(response)
+
+    # Normalize common variants early to reduce format-related failures
+    decision = _normalize_decision(decision if isinstance(decision, dict) else {}, response_text=response)
     
     if not isinstance(decision, dict) or "tool" not in decision:
         # 解析失败，尝试智能推断
@@ -390,6 +556,115 @@ def decide_action(perception: Dict[str, Any]) -> Dict[str, Any]:
     
     # 验证和修复决策
     decision = _validate_and_fix_decision(decision)
+
+    # 避免常见“缺参导致工具执行失败”：不自动复用旧 reward，改为一次性 re-prompt 强制补齐
+    tool_name = decision.get("tool")
+    args = decision.get("args") if isinstance(decision.get("args"), dict) else {}
+    ctx = None
+
+    def _ensure_context_loaded():
+        nonlocal ctx
+        if ctx is None:
+            ctx = get_context()
+        return ctx
+
+    if tool_name == "train_model":
+        compute_reward = args.get("compute_reward")
+        if not isinstance(compute_reward, str) or not compute_reward.strip():
+            latest_exp = _ensure_context_loaded().get("latest_exp")
+            latest_code = _load_reward_code(latest_exp) if latest_exp else None
+            analysis_excerpt = ""
+            if latest_exp:
+                try:
+                    analysis_path = os.path.join(config.EXPERIMENT_ROOT, latest_exp, "llm_analysis.json")
+                    if os.path.exists(analysis_path):
+                        with open(analysis_path, "r", encoding="utf-8") as f:
+                            analysis_data = json.load(f)
+                        llm_analysis = analysis_data.get("llm_analysis", "")
+                        if isinstance(llm_analysis, str):
+                            analysis_excerpt = llm_analysis[:1200]
+                except Exception:
+                    analysis_excerpt = ""
+
+            # One-shot repair: ask LLM to output the missing compute_reward in correct JSON format.
+            repair_prompt = (
+                "Your previous response chose tool=train_model but is missing args.compute_reward.\n"
+                "Return JSON ONLY in the exact schema below (no extra text):\n\n"
+                "{\n"
+                '  \"tool\": \"train_model\",\n'
+                '  \"args\": {\"compute_reward\": \"def compute_reward(self, pos, action, state, terminated):\\n    ...\\n    return total_reward, components_dict\"},\n'
+                '  \"reason\": \"why this new reward should improve fitness\"\n'
+                "}\n\n"
+                "Constraints:\n"
+                "- compute_reward must be valid Python (no markdown fences).\n"
+                "- Must keep the structured components_dict with weighted values.\n"
+                "- Change only 1-2 aspects vs the baseline to stay attributable.\n\n"
+                + (f"Baseline reward code (reference):\n{latest_code}\n\n" if isinstance(latest_code, str) and latest_code.strip() else "")
+                + (f"Latest analysis excerpt (apply suggestions):\n{analysis_excerpt}\n\n" if analysis_excerpt else "")
+            )
+
+            repaired_raw = query_llm(repair_prompt)
+            repaired = safe_parse_json(repaired_raw)
+            repaired = _normalize_decision(repaired if isinstance(repaired, dict) else {}, response_text=repaired_raw)
+            repaired = _validate_and_fix_decision(repaired)
+
+            repaired_args = repaired.get("args") if isinstance(repaired.get("args"), dict) else {}
+            repaired_code = repaired_args.get("compute_reward")
+            if repaired.get("tool") == "train_model" and isinstance(repaired_code, str) and repaired_code.strip():
+                decision = repaired
+                decision["reason"] = (decision.get("reason") or "") + " | missing-arg repair"
+            else:
+                total_exps = _ensure_context_loaded().get("total_experiments", 0)
+                if isinstance(total_exps, int) and total_exps > 0:
+                    decision = {
+                        "tool": "get_best_experiments",
+                        "args": {"top_n": 3},
+                        "reason": "train_model缺少compute_reward；格式修复失败，先拉取最佳实验作为可写 reward 的材料",
+                    }
+                else:
+                    decision = {
+                        "tool": "get_global_info",
+                        "args": {},
+                        "reason": "train_model缺少compute_reward；格式修复失败且无历史实验，先获取上下文",
+                    }
+
+    if tool_name == "analyze_result":
+        exp_folder = args.get("exp_folder")
+        if not isinstance(exp_folder, str) or not exp_folder.strip():
+            latest_exp = _ensure_context_loaded().get("latest_exp")
+            repair_prompt = (
+                "Your previous response chose tool=analyze_result but is missing args.exp_folder.\n"
+                "Return JSON ONLY in the exact schema below (no extra text):\n\n"
+                "{\n"
+                '  \"tool\": \"analyze_result\",\n'
+                '  \"args\": {\"exp_folder\": \"exp_XXX\"},\n'
+                '  \"reason\": \"why analyze this experiment\"\n'
+                "}\n\n"
+                + (f"Hint: latest experiment is {latest_exp}.\n" if latest_exp else "")
+            )
+            repaired_raw = query_llm(repair_prompt)
+            repaired = safe_parse_json(repaired_raw)
+            repaired = _normalize_decision(repaired if isinstance(repaired, dict) else {}, response_text=repaired_raw)
+            repaired = _validate_and_fix_decision(repaired)
+            repaired_args = repaired.get("args") if isinstance(repaired.get("args"), dict) else {}
+            repaired_exp = repaired_args.get("exp_folder")
+            if repaired.get("tool") == "analyze_result" and isinstance(repaired_exp, str) and repaired_exp.strip():
+                decision = repaired
+                decision["reason"] = (decision.get("reason") or "") + " | missing-arg repair"
+            else:
+                total_exps = _ensure_context_loaded().get("total_experiments", 0)
+                if isinstance(total_exps, int) and total_exps > 0:
+                    decision = {
+                        "tool": "get_best_experiments",
+                        "args": {"top_n": 3},
+                        "reason": "analyze_result缺少exp_folder；格式修复失败，先拉取最佳实验用于选择分析对象",
+                    }
+                else:
+                    decision = {
+                        "tool": "get_global_info",
+                        "args": {},
+                        "reason": "analyze_result缺少exp_folder；格式修复失败且无历史实验，先获取上下文",
+                    }
     
     # 保存 prompt 和响应到文件（用于调试）
     _save_llm_prompt(
@@ -508,6 +783,170 @@ def _load_recent_analyses(max_count: int = 2) -> List[Dict[str, Any]]:
     return analyses
 
 
+def _clean_md_line(line: str) -> str:
+    line = line.strip()
+    if not line:
+        return ""
+    # very light markdown cleanup
+    line = line.replace("**", "")
+    line = line.replace("`", "")
+    # common HTML artifacts from model output (keep '<' / '>' comparisons)
+    import re
+
+    line = re.sub(r"<\s*br\s*/?>", " ; ", line, flags=re.IGNORECASE)
+    # handle malformed '<br' without closing '>'
+    line = line.replace("<br", " ; ")
+    # strip other HTML-like tags
+    line = re.sub(r"<[^>]*>", " ", line)
+    # normalize whitespace
+    line = " ".join(line.split())
+    return line.strip()
+
+
+def _extract_table_bullets(text: str, max_items: int) -> List[str]:
+    """Extract compact bullets from markdown tables (common in llm_analysis)."""
+    bullets: List[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not (line.startswith("|") and "|" in line[1:]):
+            continue
+        if set(line.replace("|", "").strip()) <= {"-", ":"}:
+            continue
+        if "组件" in line and "现状" in line:
+            continue
+        cols = [c.strip() for c in line.strip("|").split("|")]
+        cols = [c for c in cols if c]
+        if len(cols) < 2:
+            continue
+        comp = _clean_md_line(cols[0])
+        impact = _clean_md_line(cols[2] if len(cols) >= 3 else cols[1])
+        if comp in {"#", "No.", "序号"} or comp.startswith("#"):
+            continue
+        if impact in {"代码示例", "示例", "example"}:
+            continue
+        if comp and impact and comp != impact:
+            bullets.append(f"{comp}: {impact}")
+        if len(bullets) >= max_items:
+            break
+    # de-dup while preserving order
+    seen = set()
+    out = []
+    for b in bullets:
+        if b in seen:
+            continue
+        seen.add(b)
+        out.append(b)
+    return out[:max_items]
+
+
+def _extract_list_bullets(text: str, max_items: int) -> List[str]:
+    bullets: List[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith(("- ", "• ")):
+            bullets.append(_clean_md_line(line[2:]))
+        else:
+            import re
+
+            m = re.match(r"^\d+\.?\s+(.*)$", line)
+            if m:
+                bullets.append(_clean_md_line(m.group(1)))
+        if len(bullets) >= max_items:
+            break
+    # filter empties / junk
+    cleaned: List[str] = []
+    junk = {"#", "代码示例", "建议", "改进建议"}
+    for b in bullets:
+        b = _clean_md_line(b)
+        if not b:
+            continue
+        if b in junk:
+            continue
+        if b.startswith("#:") or b.startswith("# "):
+            continue
+        cleaned.append(b)
+    bullets = cleaned
+    return bullets[:max_items]
+
+
+def _summarize_llm_analysis(llm_analysis: Any, max_each: int = 4) -> str:
+    """Summarize analysis into structured, bullet-style reasons/problems/suggestions.
+
+    Goal: keep it short, actionable, and stable-length for prompt injection.
+    """
+    if isinstance(llm_analysis, dict):
+        issues = llm_analysis.get("identified_issues") or llm_analysis.get("issues") or []
+        improvements = llm_analysis.get("suggested_improvements") or llm_analysis.get("improvements") or []
+        parts: List[str] = []
+        if issues:
+            parts.append("Root Causes / Problems:")
+            for it in (issues[:max_each] if isinstance(issues, list) else [str(issues)]):
+                parts.append(f"- {_clean_md_line(str(it))}")
+        if improvements:
+            parts.append("Suggestions:")
+            for it in (improvements[:max_each] if isinstance(improvements, list) else [str(improvements)]):
+                parts.append(f"- {_clean_md_line(str(it))}")
+        return "\n".join([p for p in parts if p]).strip()
+
+    if not isinstance(llm_analysis, str):
+        llm_analysis = str(llm_analysis)
+
+    text = llm_analysis
+    lower = text.lower()
+
+    def slice_between(start_keys: List[str], end_keys: List[str]) -> str:
+        start = None
+        for k in start_keys:
+            idx = lower.find(k.lower())
+            if idx != -1:
+                start = idx
+                break
+        if start is None:
+            return ""
+        end = None
+        for k in end_keys:
+            idx = lower.find(k.lower(), start + 1)
+            if idx != -1:
+                end = idx
+                break
+        return text[start:end].strip() if end else text[start:].strip()
+
+    causes_block = slice_between(["根本原因", "1."], ["具体问题", "2.", "改进建议", "3."])
+    problems_block = slice_between(["具体问题", "2."], ["改进建议", "3.", "代码片段", "4."])
+    suggest_block = slice_between(["改进建议", "3."], ["代码片段", "4."])
+
+    causes = _extract_table_bullets(causes_block, max_each)
+    if not causes:
+        causes = _extract_list_bullets(causes_block, max_each)
+
+    problems = _extract_list_bullets(problems_block, max_each)
+
+    suggestions = _extract_list_bullets(suggest_block, max_each + 1)
+    if not suggestions:
+        suggestions = _extract_table_bullets(suggest_block, max_each + 1)
+
+    parts: List[str] = []
+    if causes:
+        parts.append("Root Causes:")
+        parts.extend([f"- {c}" for c in causes])
+    if problems:
+        parts.append("Problems:")
+        parts.extend([f"- {p}" for p in problems])
+    if suggestions:
+        parts.append("Suggestions:")
+        parts.extend([f"- {s}" for s in suggestions])
+
+    # If parsing failed, keep a minimal excerpt (still bounded by lines)
+    if not parts:
+        excerpt_lines = [_clean_md_line(l) for l in text.splitlines() if _clean_md_line(l)]
+        excerpt_lines = excerpt_lines[:12]
+        return "\n".join(excerpt_lines)
+
+    return "\n".join(parts).strip()
+
+
 def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, Any]] = None) -> str:
     """构建用户prompt"""
     total_exp = context.get("total_experiments", 0)
@@ -522,6 +961,37 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
     
     if latest_exp:
         lines.append(f"Latest experiment: {latest_exp}")
+
+    def _truncate_text_block(text: str, *, max_chars: int = 1400, max_lines: int = 28) -> str:
+        if not isinstance(text, str):
+            return ""
+        cleaned_lines = [l.rstrip() for l in text.splitlines()]
+        cleaned_lines = [l for l in cleaned_lines if l.strip()]
+        if not cleaned_lines:
+            return ""
+        cleaned_lines = cleaned_lines[:max_lines]
+        out = "\n".join(cleaned_lines)
+        if len(out) > max_chars:
+            out = out[:max_chars].rstrip()
+        return out
+
+    def _excerpt_around_keyword(text: str, keyword: str, *, radius_lines: int = 10, max_chars: int = 1400) -> str:
+        if not isinstance(text, str) or not text.strip() or not keyword:
+            return ""
+        lines_local = text.splitlines()
+        hit_idx = None
+        for i, l in enumerate(lines_local):
+            if keyword in l:
+                hit_idx = i
+                break
+        if hit_idx is None:
+            return ""
+        start = max(0, hit_idx - radius_lines)
+        end = min(len(lines_local), hit_idx + radius_lines + 1)
+        block = "\n".join(lines_local[start:end]).strip()
+        if len(block) > max_chars:
+            block = block[:max_chars].rstrip()
+        return block
     
     # 添加已获取的全局信息摘要（如果存在）
     if perception:
@@ -534,29 +1004,40 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
             
             task_desc = global_info.get("task_description", "")
             if task_desc:
-                lines.append(f"Task description:\n{task_desc}")
+                excerpt = _truncate_text_block(task_desc, max_chars=1200, max_lines=24)
+                lines.append("Task description (excerpt):")
+                lines.append(excerpt)
+                lines.append("... (full cached in memory.global_info.task_description)")
             
             env_code = global_info.get("env_code_info", "")
             if env_code:
-                lines.append(f"\nEnvironment code:\n{env_code}")
+                excerpt = (
+                    _excerpt_around_keyword(env_code, "compute_reward", radius_lines=12, max_chars=1200)
+                    or _truncate_text_block(env_code, max_chars=1200, max_lines=24)
+                )
+                lines.append("\nEnvironment code (excerpt):")
+                lines.append(excerpt)
+                lines.append("... (full cached in memory.global_info.env_code_info)")
             
             lines.append("="*50)
             lines.append("💡 You already have the environment info; design the reward based on it.")
     
-    # 🎯 核心功能：注入最近的分析结果（滑动窗口）
+    # 🎯 核心功能：注入最近的分析结果（摘要版，防止 prompt 失控变长）
     if perception and total_exp > 0:
         memory = perception.get("memory")
         if memory:
-            # 读取最近2次实验的分析结果
-            recent_analyses = _load_recent_analyses(max_count=2)
+            # 只注入最近1次实验，且对代码/分析做截断
+            recent_analyses = _load_recent_analyses(max_count=1)
             if recent_analyses:
                 lines.append("\n" + "="*60)
-                lines.append("📋 Recent experiment diagnostics (reference):")
+                lines.append("📋 Recent experiment diagnostics (summary reference):")
                 lines.append("="*60)
                 
                 for analysis_data in recent_analyses:
                     exp_folder = analysis_data.get("exp_folder", "unknown")
-                    llm_analysis = analysis_data.get("llm_analysis", {})
+                    # Prefer precomputed short summary if available
+                    llm_analysis_summary = analysis_data.get("llm_analysis_summary")
+                    llm_analysis = llm_analysis_summary if llm_analysis_summary else analysis_data.get("llm_analysis", {})
                     metrics = analysis_data.get("metrics", {})
                     
                     lines.append(f"\n📊 {exp_folder}:")
@@ -570,23 +1051,12 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
                             lines.append(f"   {code_line}")
                         lines.append("   ```")
                     
-                    # 添加LLM的诊断内容
-                    if isinstance(llm_analysis, dict):
-                        if "identified_issues" in llm_analysis:
-                            issues = llm_analysis["identified_issues"]
-                            if issues:
-                                lines.append("   🐛 Issues found:")
-                                for issue in issues[:3]:
-                                    lines.append(f"      - {issue}")
-                        
-                        if "suggested_improvements" in llm_analysis:
-                            improvements = llm_analysis["suggested_improvements"]
-                            if improvements:
-                                lines.append("   💡 Suggested improvements:")
-                                for imp in improvements[:3]:
-                                    lines.append(f"      - {imp}")
-                    elif isinstance(llm_analysis, str):
-                        lines.append(f"   Analysis: {llm_analysis}")
+                    # 添加LLM诊断摘要（结构化、条目化、限条数）
+                    summary = llm_analysis if llm_analysis_summary else _summarize_llm_analysis(llm_analysis, max_each=4)
+                    if summary:
+                        lines.append("   🧠 Analysis summary:")
+                        for l in summary.split('\n'):
+                            lines.append(f"   {l}")
                 
                 lines.append("="*60)
                 lines.append("💡 Design improvements based on the above diagnostics!")
@@ -640,7 +1110,97 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
                         elif repeated_tool == "analyze_trend":
                             lines.append("💡 Note: analyze_trend is high-level; analyze_result is more actionable.")
                             lines.append("   Suggest switching to analyze_result for concrete fixes.")
+
+    # ✅ 增强感知：注入最近几次 action 的执行结果（短摘要，不让 prompt 失控）
+    if perception:
+        history = perception.get("history") or []
+        if isinstance(history, list) and history:
+            tail = history[-3:]
+            lines.append("\n" + "="*60)
+            lines.append("🧾 Recent action outcomes (for planning):")
+            lines.append("="*60)
+            for h in tail:
+                if not isinstance(h, dict):
+                    continue
+                tool = h.get("tool")
+                it = h.get("iteration")
+                result = h.get("result") or {}
+                success = result.get("success")
+                out = result.get("output") or {}
+                err = result.get("error")
+
+                status = "OK" if success else "FAIL"
+                summary = ""
+                if isinstance(out, dict):
+                    if tool == "train_model":
+                        exp = out.get("exp_folder")
+                        fit = out.get("avg_fitness")
+                        if exp is not None or fit is not None:
+                            summary = f" exp={exp} fitness={fit}"
+                    if tool == "analyze_result":
+                        exp = out.get("exp_folder") if isinstance(out, dict) else None
+                        if exp:
+                            summary = f" exp={exp}"
+                if not success and isinstance(err, str) and err:
+                    summary = f" error={err[:120]}" + ("..." if len(err) > 120 else "")
+
+                lines.append(f"- iter {it}: {tool} => {status}{summary}")
     
+
+    # ---------------- 注入：Stuck Detection 和 Auto-Rollback ---------------- #
+    if perception and perception.get("memory"):
+        mem = perception.get("memory")
+        if hasattr(mem, 'get_all_experiments'):
+            exps = mem.get_all_experiments()
+            best_exp = mem.get_best_experiment()
+            
+            if len(exps) >= 3 and best_exp:
+                recent_3 = exps[-3:]
+                best_fit_val = best_exp.get('fitness', 0)
+                
+                is_stuck = True
+                for rx in recent_3:
+                    r_fit = rx.get('fitness', -1000)
+                    if best_fit_val - r_fit < 50 and r_fit > 0:
+                        is_stuck = False
+                        break
+                        
+                if is_stuck and best_fit_val > 0:
+                    lines.append("\n" + "🔥"*20)
+                    lines.append("【SYSTEM CRITICAL WARNING】: YOU ARE SEVERELY STUCK OR DEGRADING!")
+                    lines.append("Your last 3 experiments performed extremely poorly compared to your best record (" + str(round(best_fit_val, 2)) + ").")
+                    lines.append("You are in a reward-hacking or parameter-overfitting loop.")
+                    lines.append("You MUST base your next mutation tightly around the historical best reward code!")
+                    lines.append("🔥"*20)
+            
+            if best_exp:
+                import os
+                best_name = best_exp.get('name', '')
+                best_fit_val = best_exp.get('fitness', 0)
+                # 尝试多个可能的路径，为了兼容不同运行目录
+                possible_paths = [
+                    os.path.join("experiments_eureka", best_name, "compute_reward.py"),
+                    os.path.join("fqy_mvp", "experiments_eureka", best_name, "compute_reward.py")
+                ]
+                best_code_path = None
+                for p in possible_paths:
+                    if os.path.exists(p):
+                        best_code_path = p
+                        break
+                
+                if best_code_path:
+                    with open(best_code_path, "r", encoding="utf-8") as f:
+                        best_code = f.read()
+                    lines.append("\n" + "⭐"*20)
+                    lines.append(f"【AUTO-ROLLBACK BASELINE】: Your historical BEST experiment is {best_name} (Fitness: {best_fit_val:.2f})")
+                    lines.append("Here is the EXACT CODE for your BEST reward function:")
+                    lines.append("```python")
+                    lines.append(best_code.strip())
+                    lines.append("```")
+                    lines.append("This is your most valuable asset. Please base your next mutation tightly around THIS code.")
+                    lines.append("⭐"*20)
+    # ---------------- 注入完毕 ---------------- #
+
     # 添加状态提示（不要用"第一次迭代"这种误导性词汇）
     if best_fitness >= target:
         lines.append(f"\n✅ Target achieved!")

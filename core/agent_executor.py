@@ -259,6 +259,31 @@ class AgentExecutor:
         tool_name = decision.get("tool")
         args = decision.get("args", {})
         
+        # --- Heuristic Stop / Circuit Breaker 拦截 ---
+        if tool_name == "train_model" and hasattr(self.memory, 'get_all_experiments'):
+            exps = self.memory.get_all_experiments()
+            best_exp = self.memory.get_best_experiment()
+            if len(exps) >= 3 and best_exp:
+                recent_3 = exps[-3:]
+                best_fit_val = best_exp.get('fitness', 0)
+                is_stuck = True
+                for rx in recent_3:
+                    r_fit = rx.get('fitness', -1000)
+                    if best_fit_val - r_fit < 50 and r_fit > 0:
+                        is_stuck = False
+                        break
+                
+                # 如果连续3次极差或者陷入死循环
+                if is_stuck and best_fit_val > 0:
+                    if self.verbose:
+                        print(f"🛑 [HEURISTIC STOP] 熔断机制触发！禁止继续盲目调用 train_model！")
+                    return ToolResult(
+                        success=False,
+                        output=None,
+                        error="[SYSTEM CRITICAL WARNING] You are blocked from using `train_model`! Your last 3 experiments failed strictly against the best score. YOU MUST CALL `analyze_result` OR `analyze_trend` NOW to debug the fundamental issue, otherwise you will be trapped in a reward hacking loop."
+                    )
+        # --- 拦截结束 ---
+
         # 获取工具
         tool = self.tool_registry.get(tool_name)
         if tool is None:

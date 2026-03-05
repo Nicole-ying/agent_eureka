@@ -788,48 +788,34 @@ class BipedalWalker(gym.Env, EzPickle):
 # ============================================================
 
     def compute_reward(self, pos, action, state, terminated):
-        # 1. Forward progress reward: horizontal velocity
-        forward_reward = state[2]
+        # Component 1: Forward velocity (state[2])
+        forward_vel = state[2]
+        w_forward = 15.0
+        forward_reward = w_forward * forward_vel
 
-        # 2. Energy penalty: sum of absolute action magnitudes
-        energy_penalty = sum(abs(a) for a in action)
+        # Component 2: Energy penalty – sum of squared torques
+        energy_penalty = sum(a * a for a in action)
+        w_energy = 0.1
+        energy_reward = -w_energy * energy_penalty
 
-        # 3. Correct hull angle calculation from cos/sin
-        import math
-        hull_angle = math.atan2(state[1], state[0])  # radians in [-π, π]
+        # Component 3: Stability penalty – absolute hull angle
+        hull_angle = abs(state[0])
+        w_stability = 5.0
+        stability_reward = -w_stability * hull_angle
 
-        # 4. Fall penalty: large hull angle indicates falling
-        fall_penalty = 1.0 if abs(hull_angle) > 0.5 else 0.0
+        # Component 4: Hull angular velocity penalty
+        hull_ang_vel = abs(state[1])
+        w_hull_vel = 2.0
+        hull_vel_reward = -w_hull_vel * hull_ang_vel
 
-        # 5. Upright bonus: reward being close to upright
-        upright_bonus = 0.2 * (1.0 - min(abs(hull_angle) / 0.5, 1.0))
+        # Total reward is the sum of weighted components
+        total_reward = forward_reward + energy_reward + stability_reward + hull_vel_reward
 
-        # 6. Survival bonus: small reward each step to encourage staying alive
-        survival_bonus = 0.05
-
-        # 7. Weights
-        w_forward = 1.0
-        w_energy  = -0.01   # small penalty for energy use
-        w_fall    = -2.0    # moderate penalty for falling
-        w_upright = 3.0     # stronger reward for staying upright
-        w_survival = 1.0    # small positive for survival
-
-        # 8. Total reward
-        total_reward = (
-            w_forward * forward_reward +
-            w_energy * energy_penalty +
-            w_fall * fall_penalty +
-            w_upright * upright_bonus +
-            w_survival * survival_bonus
-        )
-
-        # 9. Components dictionary for analysis
+        # Return reward and component dictionary for analysis
         components_dict = {
-            'forward': w_forward * forward_reward,
-            'energy': w_energy * energy_penalty,
-            'fall': w_fall * fall_penalty,
-            'upright': w_upright * upright_bonus,
-            'survival': w_survival * survival_bonus
+            'forward': forward_reward,
+            'energy': energy_reward,
+            'stability': stability_reward,
+            'hull_vel': hull_vel_reward
         }
-
         return total_reward, components_dict

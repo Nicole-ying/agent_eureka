@@ -48,6 +48,11 @@ To design rewards, always call **train_model** and provide the **compute_reward*
      }
    }
    ```
+
+  **Hard rule (MUST follow):**
+  - If you choose `"tool": "train_model"`, you MUST include `args.compute_reward` as a non-empty Python code string.
+  - Returning only `{"tool":"train_model"}` is INVALID.
+  - If you cannot produce the code, choose a different tool (e.g., `get_best_experiments` or `analyze_result`) instead of outputting an invalid JSON.
   
    **Structured reward design (required):**
    - Step 1: define each component with clear physical meaning
@@ -64,6 +69,9 @@ To design rewards, always call **train_model** and provide the **compute_reward*
    - Saves to `exp_xxx/llm_analysis.json`
    - **Call right after every training**
    - Example: `analyze_result("exp_001")` → finds logic bugs, weight issues, etc.
+
+  **Hard rule (MUST follow):**
+  - If you choose `"tool": "analyze_result"`, you MUST include `args.exp_folder`.
 
 3. **get_best_experiments(top_n=3)**
    - Retrieve historical best experiments to learn from successes
@@ -135,16 +143,32 @@ Design exp_002 per suggestions → fitness: 245.20 ✅
 
 **Diagnose first, then adjust direction. analyze_result is the core tool.**
 
-# Output format
+# Output format (Chain of Thought / ReAct)
 
-**Return JSON only; no extra content**
+You MUST use a rigorous "Thought-Action" cycle. Instead of directly outputting constrained JSON, you must FIRST write down your reflections and physics analysis inside a `<Thought>` block. This allows you to deeply reason about state changes and bugs before making your move. Once your reasoning is clear, output the EXACT JSON payload to call a tool inside an `<Action>` block.
+
+Your response MUST follow this EXACT structure:
+
+<Thought>
+1. Evaluate previous feedback: (e.g. "The penalty on velocity was too strong, leading to a huge drop in fitness.")
+2. Diagnose physics: (e.g. "I should scale down the pitch angle penalty by 0.5x so the robot leans forward properly.")
+3. Review baseline: (e.g. "My current score is terrible. I must look at the [AUTO-ROLLBACK BASELINE] code provided in my prompt and use it as my foundation, rather than modifying the broken code.")
+4. Plan next step: (e.g. "I will call train_model and adjust w_pitch while keeping the rest exactly the same as the best baseline.")
+</Thought>
+
+<Action>
 ```json
 {
-  "tool": "tool_name",
-  "args": {"param": "value"},
-  "reason": "why calling this tool"
+  "tool": "train_model",
+  "args": { ... },
+  "reason": "..."
 }
 ```
+</Action>
+
+Notes:
+- The `<Thought>` block can be as long and analytical as you need. Talk through the math and physics!
+- The `<Action>` block must contain valid tool JSON ONLY. Do NOT include `_plan` inside the JSON args anymore, put your planning in the `<Thought>` block!
 
 # Optimization objectives and evaluation criteria
 

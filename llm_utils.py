@@ -128,6 +128,16 @@ def safe_parse_json(text: str) -> Any:
     
     print(f"🔍 JSON解析开始 (原始长度: {len(text)} 字符)")
     
+    # 0. 如果存在 <Action> 标签，只提取 <Action> 标签内的内容
+    action_match = re.search(r'<Action>(.*?)</Action>', text, flags=re.DOTALL | re.IGNORECASE)
+    if action_match:
+        print("🔍 发现 <Action> 标签，将仅解析该标签内部内容")
+        text = action_match.group(1)
+    else:
+        # 如果没有 <Action>，尝试移除 <Thought> 标签，以免里面干扰
+        text = re.sub(r'<Thought>.*?</Thought>', '', text, flags=re.DOTALL | re.IGNORECASE)
+        print("🔍 未发现 <Action> 标签，已移除 <Thought> 块(若有)作为降级处理")
+
     # 1. 移除markdown代码块标记
     text = re.sub(r'```json\s*', '', text, flags=re.IGNORECASE)
     text = re.sub(r'```\s*', '', text)

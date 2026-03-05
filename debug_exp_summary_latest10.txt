@@ -1,0 +1,33 @@
+exp,avg_fitness,avg_reward,avg_len,timesteps,forward_k,survival,energy_k,stability_k,term_k
+exp_001,-104.90,-23.19,95.8,20000,,,0.001,0.5,
+exp_002,-97.25,89.58,79.2,20000,10.0,0.1,0.05,0.5,
+exp_003,-54.76,603.02,1600.0,20000,20.0,0.5,0.02,0.3,
+exp_004,-108.91,308.42,137.6,20000,30.0,0.2,0.005,0.1,
+exp_005,-122.39,-677.16,126.8,20000,50.0,0.1,0.002,0.05,
+exp_006,-95.71,264.19,139.2,20000,10.0,1.0,0.005,0.1,
+exp_007,-121.04,-287.68,164.0,20000,20.0,0.1,0.01,0.05,5.0
+exp_008,-85.09,222.19,728.0,20000,30.0,0.1,0.005,0.02,5.0
+exp_009,-112.24,85.06,120.2,20000,10.0,1.0,0.01,0.5,10.0
+exp_010,-97.12,614.48,118.6,20000,25.0,1.0,0.005,0.1,5.0
+
+# analysis heads
+exp_001: Root Causes: | - 奖励核心失衡：forward_reward = state[2] 直接使用水平速度作为奖励，速度往往为 0 或负值（当机器人倒地或停滞时）。这导致大多数时间奖励为负，进而把整个回合的总奖励拉低。 | - 缺少“前进距离”概念：在 BipedalWalker‑v3 中，最重要的是累计前进距离，而不是瞬时速度。使用速度无法让智能体学会持续前进。
+exp_002: Root Causes: | - 关键点: 对 Fitness 的影响 | - 奖励权重失衡: a
+exp_003: Root Causes: | - 奖励与评估指标不匹配：Fitness Score 主要衡量前进距离，而当前奖励函数只对 水平速度 进行奖励。速度容易出现负值（后退）或波动大，导致总奖励与实际前进距离不一致。 | - 惩罚项过大：
+exp_004: Root Causes: | - 关键点: 说明 | - 前进奖励不够: 仅用 30 * state[2]（x‑velocity）作为前进奖励。若速度只有 0.07 m/s，奖励≈
+exp_005: Root Causes: | - 维度: 对 Fitness 的影响 | - 前进奖励: 代理根本没有得到“前进”这一行为的正向反馈，几乎所有步骤的前进奖励都为 0 或负数，导致 Fitness 低至 ‑122。
+exp_006: Root Causes: | - 维度: 说明 | - 奖励与 Fitness 的不匹配: 你使用的是 state[2]（横向位置）来计算 “forward_reward”，但 BipedalWalker‑v3 的 Fitness 主要基于 最终横向距离。在训练中，agent 只获得 1‑step 的 “survival_reward”，这使得“前进”动机显得很弱。
+exp_007: Root Causes: | - 位置: 说明 | - forward_reward = 20.0 * state[2]: 速度为负时会产生负奖励，鼓励往后走。
+exp_008: Root Causes: | - 位置: 说明 | - forward_reward = 30.0 * state[2]: 速度波动大，前进距离无法直接反映
+exp_009: Root Causes: | - 正向奖励太弱：forward_reward = 10.0 * state[2] 只把绝对位置作为奖励，步进奖励很小，导致在大多数时间里正向奖励无法抵消其它负项。 | - 稳定性惩罚过大：stability_penalty = -0.5 * abs(state[0])（假设 state[0] 为身体倾斜角度）。当角度在 0.1–0.3 rad 之间时，惩罚已达到 -0.05–‑0.15，几乎和每步一次的生存奖励 1.0 相抵消，甚至在角度更大时直接导致负奖励。
+
+# code diff hints (prev -> next)
+exp_001 -> exp_002: CHANGED
+exp_002 -> exp_003: CHANGED
+exp_003 -> exp_004: CHANGED
+exp_004 -> exp_005: CHANGED
+exp_005 -> exp_006: CHANGED
+exp_006 -> exp_007: CHANGED
+exp_007 -> exp_008: CHANGED
+exp_008 -> exp_009: CHANGED
+exp_009 -> exp_010: CHANGED

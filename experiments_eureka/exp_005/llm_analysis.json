@@ -1,9 +1,0 @@
-{
-  "exp_folder": "exp_005",
-  "llm_analysis": "**根本原因**  \n- **奖励偏向“保持直立”**：  \n  - `upright_bonus` 的权重为 1.0，且在 `|hull_angle| ≤ 0.5 rad` 时恒为 1.0。  \n  - `forward_reward` 只有在前进时才有贡献，且权重仅为 2.0。  \n  - 结果是智能体可以通过“站直、保持不动”获得 ≈1.05 的奖励，而不需要前进。  \n- **Fitness Score 与奖励不匹配**：  \n  - Fitness Score 主要衡量前进距离；奖励函数却把“保持直立”当作最大化目标。  \n  - 这导致训练得到的策略在 Reward 上表现良好（≈1592），但在 Fitness Score 上却是负值（-110.90）。  \n\n**具体问题**  \n| 位置 | 问题 | 说明 |\n|------|------|------|\n| ① | `upright_bonus` 权重过大 | 让“保持直立”成为主要奖励，忽略前进 |\n| ② | `forward_reward` 权重相对较小 | 无法抵消 `upright_bonus` 的优势 |\n| ③ | `fall_penalty` 仅在 `|hull_angle| > 0.7` 时生效 | 角度阈值太高，容易被忽略 |\n| ④ | `survival_bonus` 0.05 仍占比高 | 使得不动也能获得持续奖励 |\n| ⑤ | `energy_penalty` 权重太小 | 对大力矩的惩罚不足 |\n| ⑥ | 未对“无进展”做额外惩罚 | 进一步鼓励不动 |\n\n**改进建议（可直接落地）**  \n\n1. **降低直立奖励**  \n   ```python\n   w_upright = 0.2      # 以前是 1.0\n   ```\n   只保留对保持大致直立的轻微鼓励，避免“站直”成为唯一目标。\n\n2. **提升前进奖励**  \n   ```python\n   w_forward = 5.0      # 以前是 2.0\n   ```\n   让前进的收益远高于直立奖励，迫使智能体主动向前。\n\n3. **加入“无进展”惩罚**  \n   ```python\n   if forward_reward < 0.01:\n       forward_penalty = -0.1\n   else:\n       forward_penalty = 0.0\n   total_reward += forward_penalty\n   ```\n   防止智能体因不动而获取高奖励。\n\n4. **微调能量惩罚**  \n   ```python\n   w_energy = -0.001    # 以前是 -0.0005\n   ```\n   让大幅度扭矩产生更明显的负面影响，促使动作更节能。\n\n5. **适当降低生存奖励**  \n   ```python\n   w_survival = 0.02    # 以前是 0.05\n   ```\n   使“保持不动”不再带来过多奖励，进一步逼近 Fitness 目标。\n\n6. **调整掉落阈值**（可选）  \n   ```python\n   if abs(hull_angle) > 0.5:   # 之前是 0.7\n       fall_penalty = -abs(hull_angle)\n   ```\n   更早地惩罚倾斜，减少智能体在直立状态下的奖励空间。\n\n**实施步骤**  \n- 先按步骤 1–4 调整权重并添加无进展惩罚。  \n- 重新训练 20–30 轮，观察 Avg Fitness Score 是否由负值提升到 0~100。  \n- 若仍低于 300，可进一步微调 `w_forward` 与 `w_upright`，或在奖励中加入速度/加速度项。  \n\n通过上述改动，奖励函数将更贴合 Fitness Score 的衡量标准，期望能显著提升实验 `exp_005` 的性能。",
-  "metrics": {
-    "avg_fitness": -110.90114792557833,
-    "avg_reward": 1592.3768901523413,
-    "avg_episode_length": 1600.0
-  }
-}

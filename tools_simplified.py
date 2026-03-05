@@ -84,17 +84,38 @@ class TrainModelTool(BaseTool):
         
         avg_reward = result['avg_reward']
         avg_fitness = result.get('avg_fitness', 0.0)
+        std_fitness = result.get('std_fitness', None)
+        min_fitness = result.get('min_fitness', None)
+        max_fitness = result.get('max_fitness', None)
+        worst_episode_length = result.get('worst_episode_length', None)
+        best_episode_length = result.get('best_episode_length', None)
+        eval_episodes = result.get('eval_episodes', getattr(config, 'EVAL_EPISODES', 5))
         
         print(f"   ✅ 完成")
         print(f"      Avg Reward: {avg_reward:.2f}")
         print(f"      Avg Fitness: {avg_fitness:.2f}")
+        if std_fitness is not None and min_fitness is not None and max_fitness is not None:
+            print(
+                f"      Fitness Std: {float(std_fitness):.2f} (min={float(min_fitness):.2f}, max={float(max_fitness):.2f}, n={eval_episodes})"
+            )
+        if worst_episode_length is not None and best_episode_length is not None:
+            print(f"      EpLen worst/best: {worst_episode_length}/{best_episode_length}")
         
         # 更新摘要
         update_summary(config.SUMMARY_CSV, {
             "exp_folder": exp_folder,
             "avg_reward": avg_reward,
+            "std_reward": result.get("std_reward", ""),
+            "min_reward": result.get("min_reward", ""),
+            "max_reward": result.get("max_reward", ""),
             "avg_fitness": avg_fitness,
+            "std_fitness": std_fitness if std_fitness is not None else "",
+            "min_fitness": min_fitness if min_fitness is not None else "",
+            "max_fitness": max_fitness if max_fitness is not None else "",
+            "worst_episode_length": worst_episode_length if worst_episode_length is not None else "",
+            "best_episode_length": best_episode_length if best_episode_length is not None else "",
             "timesteps": config.INITIAL_TIMESTEPS,
+            "eval_episodes": eval_episodes,
             "seed": config.RANDOM_SEED
         })
         
@@ -176,11 +197,21 @@ class AnalyzeResultTool(BaseTool):
         
         # 调用LLM
         llm_response = query_llm(analysis_prompt)
+
+        # 生成结构化摘要（用于人类快速阅读 & 后续 prompt 注入）
+        llm_summary = ""
+        try:
+            from agentic_llm_simplified import _summarize_llm_analysis
+
+            llm_summary = _summarize_llm_analysis(llm_response, max_each=4)
+        except Exception:
+            llm_summary = ""
         
         # 保存分析结果
         analysis = {
             "exp_folder": exp_folder,
             "llm_analysis": llm_response,
+            "llm_analysis_summary": llm_summary,
             "metrics": {
                 "avg_fitness": result.get("avg_fitness", 0),
                 "avg_reward": result.get("avg_reward", 0),
