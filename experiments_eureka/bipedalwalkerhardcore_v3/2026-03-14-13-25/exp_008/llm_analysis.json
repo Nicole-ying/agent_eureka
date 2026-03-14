@@ -1,0 +1,90 @@
+{
+  "exp_folder": "exp_008",
+  "analysis_method": "evidence-hypothesis-action",
+  "llm_analysis": {
+    "evidence": [
+      "平均 forward_reward 为 7921.49，平均 hull_penalty 为 -1857.01，平均 termination_penalty 为 -100.0，导致每回合平均总奖励约 5864.48。",
+      "平均 episode 长度仅为 268.6 步，远低于最大 2000 步，且 episode_lengths 列表显示多次在 200 步左右终止。",
+      "avg_fitness 为 -83.23，远低于目标 300.0，表明奖励结构导致总体适应度不佳。"
+    ],
+    "hypotheses": [
+      "Hull 斜率系数 -50 对于 BipedalWalkerHardcore-v3 来说过高，导致 agent 在追求前进奖励时因倾斜惩罚而退缩，从而产生低 fitness。",
+      "固定的 termination_penalty -100 可能不足以鼓励 agent 维持更长的步行时间，导致 episode 过早终止。"
+    ],
+    "action_plan": [
+      {
+        "change": "将 hull_penalty 系数从 -50.0 调整为 -20.0",
+        "rationale": "依据 evidence，平均 hull_penalty 为 -1857，显著抵消 forward_reward。降低系数可减少负面影响，鼓励 agent 继续前进。",
+        "expected_signal": "若假设正确，下一轮 avg_fitness 将提升至更接近 0 或正值，episode 长度可能略有增加，且 forward_reward 仍保持高值。"
+      }
+    ],
+    "guardrails": [
+      "不要完全移除 hull_penalty，以免导致 agent 失去倾斜控制。",
+      "不要在未验证之前显著提升 forward_reward 系数，避免出现奖励爆炸。",
+      "不要添加新的奖励项以外的惩罚，除非明确验证其有效性。"
+    ],
+    "confidence": "medium"
+  },
+  "llm_analysis_raw": "{\n  \"evidence\": [\n    \"平均 forward_reward 为 7921.49，平均 hull_penalty 为 -1857.01，平均 termination_penalty 为 -100.0，导致每回合平均总奖励约 5864.48。\",\n    \"平均 episode 长度仅为 268.6 步，远低于最大 2000 步，且 episode_lengths 列表显示多次在 200 步左右终止。\",\n    \"avg_fitness 为 -83.23，远低于目标 300.0，表明奖励结构导致总体适应度不佳。\"\n  ],\n  \"hypotheses\": [\n    \"Hull 斜率系数 -50 对于 BipedalWalkerHardcore-v3 来说过高，导致 agent 在追求前进奖励时因倾斜惩罚而退缩，从而产生低 fitness。\",\n    \"固定的 termination_penalty -100 可能不足以鼓励 agent 维持更长的步行时间，导致 episode 过早终止。\"\n  ],\n  \"action_plan\": [\n    {\n      \"change\": \"将 hull_penalty 系数从 -50.0 调整为 -20.0\",\n      \"rationale\": \"依据 evidence，平均 hull_penalty 为 -1857，显著抵消 forward_reward。降低系数可减少负面影响，鼓励 agent 继续前进。\",\n      \"expected_signal\": \"若假设正确，下一轮 avg_fitness 将提升至更接近 0 或正值，episode 长度可能略有增加，且 forward_reward 仍保持高值。\"\n    }\n  ],\n  \"guardrails\": [\n    \"不要完全移除 hull_penalty，以免导致 agent 失去倾斜控制。\",\n    \"不要在未验证之前显著提升 forward_reward 系数，避免出现奖励爆炸。\",\n    \"不要添加新的奖励项以外的惩罚，除非明确验证其有效性。\"\n  ],\n  \"confidence\": \"medium\"\n}",
+  "llm_analysis_summary": "Evidence:\n- 平均 forward_reward 为 7921.49，平均 hull_penalty 为 -1857.01，平均 termination_penalty 为 -100.0，导致每回合平均总奖励约 5864.48。\n- 平均 episode 长度仅为 268.6 步，远低于最大 2000 步，且 episode_lengths 列表显示多次在 200 步左右终止。\n- avg_fitness 为 -83.23，远低于目标 300.0，表明奖励结构导致总体适应度不佳。\nHypotheses:\n- Hull 斜率系数 -50 对于 BipedalWalkerHardcore-v3 来说过高，导致 agent 在追求前进奖励时因倾斜惩罚而退缩，从而产生低 fitness。\n- 固定的 termination_penalty -100 可能不足以鼓励 agent 维持更长的步行时间，导致 episode 过早终止。\nAction Plan:\n- 将 hull_penalty 系数从 -50.0 调整为 -20.0 | 理由: 依据 evidence，平均 hull_penalty 为 -1857，显著抵消 forward_reward。降低系数可减少负面影响，鼓励 agent 继续前进。 | 预期信号: 若假设正确，下一轮 avg_fitness 将提升至更接近 0 或正值，episode 长度可能略有增加，且 forward_reward 仍保持高值。\nGuardrails:\n- 不要完全移除 hull_penalty，以免导致 agent 失去倾斜控制。\n- 不要在未验证之前显著提升 forward_reward 系数，避免出现奖励爆炸。\n- 不要添加新的奖励项以外的惩罚，除非明确验证其有效性。\nConfidence: medium",
+  "reflection_summary": "Evidence:\n- 平均 forward_reward 为 7921.49，平均 hull_penalty 为 -1857.01，平均 termination_penalty 为 -100.0，导致每回合平均总奖励约 5864.48。\n- 平均 episode 长度仅为 268.6 步，远低于最大 2000 步，且 episode_lengths 列表显示多次在 200 步左右终止。\n- avg_fitness 为 -83.23，远低于目标 300.0，表明奖励结构导致总体适应度不佳。\nHypotheses:\n- Hull 斜率系数 -50 对于 BipedalWalkerHardcore-v3 来说过高，导致 agent 在追求前进奖励时因倾斜惩罚而退缩，从而产生低 fitness。\n- 固定的 termination_penalty -100 可能不足以鼓励 agent 维持更长的步行时间，导致 episode 过早终止。\nAction Plan:\n- 将 hull_penalty 系数从 -50.0 调整为 -20.0 | 理由: 依据 evidence，平均 hull_penalty 为 -1857，显著抵消 forward_reward。降低系数可减少负面影响，鼓励 agent 继续前进。 | 预期信号: 若假设正确，下一轮 avg_fitness 将提升至更接近 0 或正值，episode 长度可能略有增加，且 forward_reward 仍保持高值。\nGuardrails:\n- 不要完全移除 hull_penalty，以免导致 agent 失去倾斜控制。\n- 不要在未验证之前显著提升 forward_reward 系数，避免出现奖励爆炸。\n- 不要添加新的奖励项以外的惩罚，除非明确验证其有效性。\nConfidence: medium",
+  "metrics": {
+    "avg_fitness": -83.22512690950808,
+    "avg_reward": 5964.476916808834,
+    "avg_episode_length": 268.6,
+    "diagnostics": {},
+    "reward_components": {
+      "forward_reward": {
+        "values": [
+          6271.54,
+          3379.43,
+          5639.86,
+          13261.27,
+          6872.07,
+          5729.05,
+          10747.93,
+          7448.5,
+          10130.23,
+          9735.01
+        ],
+        "max": 13261.27,
+        "mean": 7921.49,
+        "min": 3379.43
+      },
+      "hull_penalty": {
+        "values": [
+          -1204.14,
+          -357.0,
+          -1577.19,
+          -2930.91,
+          -1796.49,
+          -1837.88,
+          -2501.78,
+          -2367.96,
+          -2072.68,
+          -1924.1
+        ],
+        "max": -357.0,
+        "mean": -1857.01,
+        "min": -2930.91
+      },
+      "termination_penalty": {
+        "values": [
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0
+        ],
+        "max": -100.0,
+        "mean": -100.0,
+        "min": -100.0
+      }
+    }
+  }
+}

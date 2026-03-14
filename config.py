@@ -7,6 +7,11 @@ Agentic Eureka MVP - Configuration
 ENV_ID = "BipedalWalker-v3"
 MAX_ITERATIONS = 20  # 简化后减少最大迭代次数
 INITIAL_TIMESTEPS = 500000  # 训练步数（BipedalWalker 需要足够步数才能收敛）
+TRAIN_NUM_ENVS = 1
+TRAIN_NUM_EVALS = 15
+TRAIN_EVAL_SEED = 5
+FINAL_EVAL_SEED = 10
+PPO_HYPERPARAMS = {}
 
 # 随机种子（用于可重复性）
 # 设置为 None 表示不固定种子
@@ -27,8 +32,14 @@ RECORD_GIF = True  # 是否录制评估过程的 GIF
 
 # 成功停止条件
 SUCCESS_FITNESS_THRESHOLD = 300.0  # fitness score 达到此值则停止
+STOP_PATIENCE = 4  # 连续多少次训练没有实质提升则停止当前搜索
+STOP_MIN_DELTA = 5.0  # 视为“实质提升”的最小 fitness 增量
+STOP_MIN_EXPERIMENTS = 6  # 至少做多少次训练后再启用 plateau early stop
 
 # ==================== 文件路径配置 ====================
+EXPERIMENT_BASE_ROOT = "experiments_eureka"
+RUNS_DIRNAME = "runs"
+RUN_ID = None
 EXPERIMENT_ROOT = "experiments_eureka"
 SUMMARY_CSV = "data_index/summary_eureka.csv"
 LLM_PROMPTS_DIR = "debug_llm_prompts"  # 保存每次 LLM 调用的 prompt 和响应

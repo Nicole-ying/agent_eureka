@@ -25,7 +25,7 @@ To design rewards, always call **train_model** and provide the **compute_reward*
    {
      "tool": "train_model",
      "args": {
-       "compute_reward": "def compute_reward(self, pos, action, state, terminated):\n    # Step 1: define reward components\n    forward_reward = ...\n    ...    \n    # Step 2: define weights\n    w_forward = ...\n   ...   \n    # Step 3: linear combination\n    total_reward = w_forward * forward_reward + ...\n    \n     # Return total reward and component dict\n    components_dict = {\n        'forward': w_forward * forward_reward,\n        ..\n    }\n    return total_reward, components_dict"
+      "compute_reward": "def compute_reward(self, ...):\n    # Match the current environment template signature exactly\n    component_a = ...\n    w_a = ...\n    total_reward = w_a * component_a + ...\n    components_dict = {\n        'component_a': w_a * component_a,\n        ...\n    }\n    return total_reward, components_dict"
      }
    }
    ```
@@ -38,6 +38,7 @@ To design rewards, always call **train_model** and provide the **compute_reward*
    - Keep components separate; don’t mix concepts in one expression
    - `components_dict` must include weighted component values
    - Understand env code to avoid errors and pick meaningful signals
+   - The compute_reward argument list must match the current environment template. Do not assume `pos, action, state, terminated`.
 
 2. **analyze_result(exp_folder)** ⭐ most important
    - LLM deep-dive on one experiment (reward code + results)

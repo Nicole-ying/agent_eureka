@@ -1,0 +1,89 @@
+{
+  "avg_reward": 420.19034960679727,
+  "std_reward": 161.53194989371897,
+  "avg_fitness": 149.8,
+  "std_fitness": 55.8512309622626,
+  "rewards": [
+    351.1918105313041,
+    535.0384698060471,
+    663.513888143197,
+    199.79127728170755,
+    351.41630227173044
+  ],
+  "fitness_scores": [
+    126.0,
+    188.0,
+    235.0,
+    74.0,
+    126.0
+  ],
+  "episode_lengths": [
+    126,
+    188,
+    235,
+    74,
+    126
+  ],
+  "eval_episodes": 5,
+  "training_timesteps": 1000,
+  "seed": 42,
+  "env_id": "exp_003-cartpole-v1-eureka-v0",
+  "min_reward": 199.79127728170755,
+  "max_reward": 663.513888143197,
+  "min_fitness": 74.0,
+  "max_fitness": 235.0,
+  "worst_eval_index": 3,
+  "best_eval_index": 2,
+  "worst_episode_length": 74,
+  "best_episode_length": 235,
+  "reward_components": {
+    "pos": {
+      "values": [
+        118.29,
+        182.21,
+        218.78,
+        69.53,
+        120.32
+      ],
+      "max": 218.78,
+      "mean": 141.83,
+      "min": 69.53
+    },
+    "angle": {
+      "values": [
+        110.07,
+        168.89,
+        214.46,
+        58.63,
+        108.25
+      ],
+      "max": 214.46,
+      "mean": 132.06,
+      "min": 58.63
+    },
+    "ang_vel": {
+      "values": [
+        -2.17,
+        -3.06,
+        -3.72,
+        -1.37,
+        -2.15
+      ],
+      "max": -1.37,
+      "mean": -2.5,
+      "min": -3.72
+    },
+    "survival": {
+      "values": [
+        125.0,
+        187.0,
+        234.0,
+        73.0,
+        125.0
+      ],
+      "max": 234.0,
+      "mean": 148.8,
+      "min": 73.0
+    }
+  }
+}

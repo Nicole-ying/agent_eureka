@@ -23,6 +23,8 @@ import json
 import time
 from pathlib import Path
 
+import config
+
 from .base_tool import BaseTool, ToolRegistry, ToolResult
 from .memory_store import MemoryStore
 
@@ -102,6 +104,7 @@ class AgentExecutor:
             current_goal="",
             metadata={}
         )
+        self.state.metadata["stop_reason"] = None
     
     def run(self, goal: str, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
@@ -165,6 +168,15 @@ class AgentExecutor:
                 if self.verbose:
                     print(f"\n🎉 目标达成！")
                     print(f"   最佳 fitness: {self.state.best_fitness:.2f}")
+                self.state.metadata["stop_reason"] = "success_threshold_reached"
+                break
+
+            stop_reason = self._check_plateau_stop()
+            if stop_reason:
+                self.state.metadata["stop_reason"] = stop_reason
+                if self.verbose:
+                    print(f"\n🛑 提前停止当前搜索")
+                    print(f"   原因: {stop_reason}")
                 break
         
         # 返回最终结果
@@ -198,6 +210,9 @@ class AgentExecutor:
         """
         history = self.memory.get_recent_history(limit=10)
         experiments = self.memory.get_all_experiments()
+        best_exp = self.memory.get_best_experiment()
+        if best_exp is not None:
+            self.state.best_fitness = max(self.state.best_fitness, best_exp.get("fitness", -float('inf')))
         
         perception = {
             "iteration": self.state.iteration,
@@ -207,6 +222,7 @@ class AgentExecutor:
             "available_tools": self.tool_registry.list_tools(),
             "history": history,
             "experiments": experiments[-5:] if experiments else [],
+            "progress": self.memory.get_progress_snapshot(),
             "context": external_context,
             "external_context": external_context,
             "memory": self.memory  # 传递memory对象，以便访问cached_context
@@ -312,11 +328,13 @@ class AgentExecutor:
         if result.success:
             # 特殊处理：将某些工具的输出存储到上下文中，供后续prompt使用
             if tool_name == "get_global_info" and isinstance(result.output, dict):
-                # 只存储一次，避免重复
-                if not self.memory.has_context("global_info"):
+                previous = self.memory.get_context("global_info") if self.memory.has_context("global_info") else None
+                previous_env = previous.get("env_id") if isinstance(previous, dict) else None
+                current_env = result.output.get("env_id") if isinstance(result.output, dict) else None
+                if previous != result.output or previous_env != current_env:
                     self.memory.set_context("global_info", result.output)
                     if self.verbose:
-                        print(f"📝 已将 global_info 存储到上下文中")
+                        print(f"📝 已刷新 global_info 上下文")
         
         return result
     
@@ -357,18 +375,59 @@ class AgentExecutor:
                     fitness=output.get("avg_fitness", 0.0),
                     reward=output.get("avg_reward", 0.0),
                     metadata={
-                        "timesteps": output.get("timesteps"),
-                        "seed": output.get("seed")
+                        "timesteps": output.get("training_timesteps"),
+                        "seed": output.get("seed"),
+                        "diagnostics": output.get("diagnostics", {}),
+                        "std_fitness": output.get("std_fitness"),
+                        "best_episode_length": output.get("best_episode_length"),
+                        "worst_episode_length": output.get("worst_episode_length"),
                     }
                 )
+                self.memory.set_context("latest_train_result", output)
         
-        if decision.get("tool") == "reflect_and_improve" and result.success:
+        if decision.get("tool") in {"analyze_result", "smart_reflection", "analyze_trend"} and result.success:
             reflection_payload = result.output if isinstance(result.output, dict) else {"raw": result.output}
+            reflection_payload = {
+                "source_tool": decision.get("tool"),
+                "exp_folder": decision.get("args", {}).get("exp_folder"),
+                "summary": reflection_payload.get("reflection_summary")
+                    or reflection_payload.get("llm_analysis_summary")
+                    or reflection_payload.get("recommendations")
+                    or reflection_payload.get("message"),
+                "payload": reflection_payload,
+            }
             self.memory.add_reflection(reflection_payload)
+            self.memory.set_context("latest_reflection", reflection_payload)
     
     def _check_success(self) -> bool:
         """检查是否达到成功条件"""
         return self.state.best_fitness >= self.success_threshold
+
+    def _check_plateau_stop(self) -> Optional[str]:
+        """基于当前运行的实验历史判断是否应提前停止。"""
+        experiments = self.memory.get_all_experiments()
+        min_experiments = getattr(config, "STOP_MIN_EXPERIMENTS", 6)
+        patience = getattr(config, "STOP_PATIENCE", 4)
+        min_delta = getattr(config, "STOP_MIN_DELTA", 5.0)
+
+        if len(experiments) < max(min_experiments, patience + 1):
+            return None
+
+        best_fitness = -float("inf")
+        last_improve_index = -1
+        for index, experiment in enumerate(experiments):
+            fitness = experiment.get("fitness", -float("inf"))
+            if index == 0 or fitness > best_fitness + min_delta:
+                best_fitness = fitness
+                last_improve_index = index
+
+        no_improve_count = len(experiments) - 1 - last_improve_index
+        if no_improve_count >= patience:
+            return (
+                f"no_fitness_improvement_ge_{min_delta:.1f}_for_{no_improve_count}_experiments"
+            )
+
+        return None
     
     def _get_final_result(self) -> Dict[str, Any]:
         """获取最终结果"""
@@ -377,5 +436,6 @@ class AgentExecutor:
             "iterations": self.state.iteration,
             "total_experiments": self.state.total_experiments,
             "best_fitness": self.state.best_fitness,
+            "stop_reason": self.state.metadata.get("stop_reason"),
             "history": self.memory.get_all_history()
         }

@@ -1,0 +1,215 @@
+{
+  "exp_folder": "exp_006",
+  "single_experiment_analysis": {
+    "exp_folder": "exp_006",
+    "analysis_method": "evidence-hypothesis-action",
+    "llm_analysis": {
+      "evidence": [
+        "平均奖励 1600.37 与 forward_reward 2550.05、hull_penalty -849.68、termination_penalty -100.0 直接对应",
+        "episode_lengths 均低于 200，说明大多数 episode 在 200 步左右提前终止",
+        "avg_fitness -101.80 远低于目标 300，且 avg_reward 与 avg_fitness 之间差距显著",
+        "reward_components 中 hull_penalty 的平均值远大于 forward_reward 的负向贡献，说明不平衡"
+      ],
+      "hypotheses": [
+        "奖励函数过度偏向前进速度，导致代理在短期内获得高 forward_reward，但由于高 hull_penalty 与终止惩罚，整体 fitness 低",
+        "termination_penalty -100 每个 episode 造成的固定损失使得代理不愿意冒险尝试更长时间的稳定行走",
+        "当前 hull_penalty 系数 -10 对于不平衡角度的惩罚不足，代理无法学习到保持直立的策略"
+      ],
+      "action_plan": [
+        {
+          "change": "将 hull_penalty 系数从 -10.0 改为 -20.0",
+          "rationale": "更大幅度惩罚不平衡角度，促使代理在追求 forward_reward 时更注意稳定性",
+          "expected_signal": "下一轮 hull_penalty 的平均值将更接近 -1700，episode_length 预计会略微增长，avg_fitness 预计上升"
+        },
+        {
+          "change": "将 forward_reward 乘数从 200.0 降至 100.0",
+          "rationale": "降低对速度的过度奖励，减少代理在短期内获得高 forward_reward 的冲动",
+          "expected_signal": "forward_reward 的平均值将约减一半，hull_penalty 的相对重要性提升，导致 avg_fitness 进一步提升"
+        },
+        {
+          "change": "将 termination_penalty 从 -100.0 改为 0.0",
+          "rationale": "消除每 episode 固定损失，减少代理对提前终止的恐惧，鼓励尝试更长的稳定行走",
+          "expected_signal": "avg_reward 下降但 avg_fitness 由于 episode_length 延长而提升"
+        }
+      ],
+      "guardrails": [
+        "不要在奖励函数中添加任何与动作直接相关的正向奖励（避免 reward hacking）",
+        "保持各奖励组件的比例在可解释范围内，避免出现指数级或负无穷大",
+        "任何更改都应仅影响单一组件，避免整体重写奖励结构"
+      ],
+      "confidence": "medium"
+    },
+    "llm_analysis_raw": "{\n  \"evidence\": [\n    \"平均奖励 1600.37 与 forward_reward 2550.05、hull_penalty -849.68、termination_penalty -100.0 直接对应\",\n    \"episode_lengths 均低于 200，说明大多数 episode 在 200 步左右提前终止\",\n    \"avg_fitness -101.80 远低于目标 300，且 avg_reward 与 avg_fitness 之间差距显著\",\n    \"reward_components 中 hull_penalty 的平均值远大于 forward_reward 的负向贡献，说明不平衡\"\n  ],\n  \"hypotheses\": [\n    \"奖励函数过度偏向前进速度，导致代理在短期内获得高 forward_reward，但由于高 hull_penalty 与终止惩罚，整体 fitness 低\",\n    \"termination_penalty -100 每个 episode 造成的固定损失使得代理不愿意冒险尝试更长时间的稳定行走\",\n    \"当前 hull_penalty 系数 -10 对于不平衡角度的惩罚不足，代理无法学习到保持直立的策略\"\n  ],\n  \"action_plan\": [\n    {\n      \"change\": \"将 hull_penalty 系数从 -10.0 改为 -20.0\",\n      \"rationale\": \"更大幅度惩罚不平衡角度，促使代理在追求 forward_reward 时更注意稳定性\",\n      \"expected_signal\": \"下一轮 hull_penalty 的平均值将更接近 -1700，episode_length 预计会略微增长，avg_fitness 预计上升\"\n    },\n    {\n      \"change\": \"将 forward_reward 乘数从 200.0 降至 100.0\",\n      \"rationale\": \"降低对速度的过度奖励，减少代理在短期内获得高 forward_reward 的冲动\",\n      \"expected_signal\": \"forward_reward 的平均值将约减一半，hull_penalty 的相对重要性提升，导致 avg_fitness 进一步提升\"\n    },\n    {\n      \"change\": \"将 termination_penalty 从 -100.0 改为 0.0\",\n      \"rationale\": \"消除每 episode 固定损失，减少代理对提前终止的恐惧，鼓励尝试更长的稳定行走\",\n      \"expected_signal\": \"avg_reward 下降但 avg_fitness 由于 episode_length 延长而提升\"\n    }\n  ],\n  \"guardrails\": [\n    \"不要在奖励函数中添加任何与动作直接相关的正向奖励（避免 reward hacking）\",\n    \"保持各奖励组件的比例在可解释范围内，避免出现指数级或负无穷大\",\n    \"任何更改都应仅影响单一组件，避免整体重写奖励结构\"\n  ],\n  \"confidence\": \"medium\"\n}",
+    "llm_analysis_summary": "Evidence:\n- 平均奖励 1600.37 与 forward_reward 2550.05、hull_penalty -849.68、termination_penalty -100.0 直接对应\n- episode_lengths 均低于 200，说明大多数 episode 在 200 步左右提前终止\n- avg_fitness -101.80 远低于目标 300，且 avg_reward 与 avg_fitness 之间差距显著\nHypotheses:\n- 奖励函数过度偏向前进速度，导致代理在短期内获得高 forward_reward，但由于高 hull_penalty 与终止惩罚，整体 fitness 低\n- termination_penalty -100 每个 episode 造成的固定损失使得代理不愿意冒险尝试更长时间的稳定行走\n- 当前 hull_penalty 系数 -10 对于不平衡角度的惩罚不足，代理无法学习到保持直立的策略\nAction Plan:\n- 将 hull_penalty 系数从 -10.0 改为 -20.0 | 理由: 更大幅度惩罚不平衡角度，促使代理在追求 forward_reward 时更注意稳定性 | 预期信号: 下一轮 hull_penalty 的平均值将更接近 -1700，episode_length 预计会略微增长，avg_fitness 预计上升\n- 将 forward_reward 乘数从 200.0 降至 100.0 | 理由: 降低对速度的过度奖励，减少代理在短期内获得高 forward_reward 的冲动 | 预期信号: forward_reward 的平均值将约减一半，hull_penalty 的相对重要性提升，导致 avg_fitness 进一步提升\nGuardrails:\n- 不要在奖励函数中添加任何与动作直接相关的正向奖励（避免 reward hacking）\n- 保持各奖励组件的比例在可解释范围内，避免出现指数级或负无穷大\n- 任何更改都应仅影响单一组件，避免整体重写奖励结构\nConfidence: medium",
+    "reflection_summary": "Evidence:\n- 平均奖励 1600.37 与 forward_reward 2550.05、hull_penalty -849.68、termination_penalty -100.0 直接对应\n- episode_lengths 均低于 200，说明大多数 episode 在 200 步左右提前终止\n- avg_fitness -101.80 远低于目标 300，且 avg_reward 与 avg_fitness 之间差距显著\nHypotheses:\n- 奖励函数过度偏向前进速度，导致代理在短期内获得高 forward_reward，但由于高 hull_penalty 与终止惩罚，整体 fitness 低\n- termination_penalty -100 每个 episode 造成的固定损失使得代理不愿意冒险尝试更长时间的稳定行走\n- 当前 hull_penalty 系数 -10 对于不平衡角度的惩罚不足，代理无法学习到保持直立的策略\nAction Plan:\n- 将 hull_penalty 系数从 -10.0 改为 -20.0 | 理由: 更大幅度惩罚不平衡角度，促使代理在追求 forward_reward 时更注意稳定性 | 预期信号: 下一轮 hull_penalty 的平均值将更接近 -1700，episode_length 预计会略微增长，avg_fitness 预计上升\n- 将 forward_reward 乘数从 200.0 降至 100.0 | 理由: 降低对速度的过度奖励，减少代理在短期内获得高 forward_reward 的冲动 | 预期信号: forward_reward 的平均值将约减一半，hull_penalty 的相对重要性提升，导致 avg_fitness 进一步提升\nGuardrails:\n- 不要在奖励函数中添加任何与动作直接相关的正向奖励（避免 reward hacking）\n- 保持各奖励组件的比例在可解释范围内，避免出现指数级或负无穷大\n- 任何更改都应仅影响单一组件，避免整体重写奖励结构\nConfidence: medium",
+    "metrics": {
+      "avg_fitness": -101.80332070731173,
+      "avg_reward": 1600.3729503312147,
+      "avg_episode_length": 154.6,
+      "diagnostics": {},
+      "reward_components": {
+        "forward_reward": {
+          "values": [
+            2476.11,
+            2857.03,
+            4681.49,
+            2509.57,
+            1759.69,
+            2982.93,
+            2522.8,
+            2016.07,
+            1838.41,
+            1856.4
+          ],
+          "max": 4681.49,
+          "mean": 2550.05,
+          "min": 1759.69
+        },
+        "hull_penalty": {
+          "values": [
+            -782.36,
+            -1343.38,
+            -785.95,
+            -824.17,
+            -791.09,
+            -786.05,
+            -794.0,
+            -802.01,
+            -766.26,
+            -821.5
+          ],
+          "max": -766.26,
+          "mean": -849.68,
+          "min": -1343.38
+        },
+        "termination_penalty": {
+          "values": [
+            -100.0,
+            -100.0,
+            -100.0,
+            -100.0,
+            -100.0,
+            -100.0,
+            -100.0,
+            -100.0,
+            -100.0,
+            -100.0
+          ],
+          "max": -100.0,
+          "mean": -100.0,
+          "min": -100.0
+        }
+      }
+    }
+  },
+  "trend_analysis": {
+    "total_experiments": 4,
+    "recent_window": 5,
+    "recent_experiments": [
+      {
+        "exp_folder": "exp_002",
+        "avg_fitness": -91.23991555731948
+      },
+      {
+        "exp_folder": "exp_004",
+        "avg_fitness": -98.71945608608424
+      },
+      {
+        "exp_folder": "exp_005",
+        "avg_fitness": -94.51672163320409
+      },
+      {
+        "exp_folder": "exp_006",
+        "avg_fitness": -101.80332070731173
+      }
+    ],
+    "trend": {
+      "direction": "declining",
+      "recent_best": -91.23991555731948,
+      "recent_worst": -101.80332070731173,
+      "recent_mean": -96.56985349597988
+    },
+    "all_time_best": {
+      "exp_folder": "exp_002",
+      "avg_fitness": -91.23991555731948,
+      "avg_reward": 190.96469411863143
+    },
+    "rollback_recommendation": {
+      "should_rollback": false,
+      "reason": "最近实验表现正常，继续探索新方向",
+      "gap": 0.0
+    },
+    "reflection_plan": {
+      "method": "trend-evidence-to-mutation-constraints",
+      "evidence": [
+        "recent_mean_fitness=-96.57",
+        "recent_best_fitness=-91.24",
+        "trend_direction=declining"
+      ],
+      "hypotheses": [
+        "Recent mutations are degrading reward quality faster than they explore useful variants."
+      ],
+      "action_plan": [
+        {
+          "change": "Limit the next reward revision to 1-2 local changes.",
+          "rationale": "Small mutations preserve attribution across experiments.",
+          "expected_signal": "If the hypothesis is correct, fitness direction becomes easier to interpret."
+        }
+      ],
+      "guardrails": [
+        "Do not rewrite the full reward function in one step.",
+        "Do not chase higher reward scale when fitness is flat or declining."
+      ],
+      "confidence": "medium"
+    },
+    "reflection_summary": "Trend Reflection:\n- recent_mean_fitness=-96.57\n- recent_best_fitness=-91.24\n- trend_direction=declining\n- 假设: Recent mutations are degrading reward quality faster than they explore useful variants.\n- 下一步: Limit the next reward revision to 1-2 local changes."
+  },
+  "recommendations": [
+    "将 hull_penalty 系数从 -10.0 改为 -20.0",
+    "将 forward_reward 乘数从 200.0 降至 100.0",
+    "将 termination_penalty 从 -100.0 改为 0.0"
+  ],
+  "structured_reflection": {
+    "method": "evidence-hypothesis-minimal-change",
+    "evidence": [
+      "平均奖励 1600.37 与 forward_reward 2550.05、hull_penalty -849.68、termination_penalty -100.0 直接对应",
+      "episode_lengths 均低于 200，说明大多数 episode 在 200 步左右提前终止",
+      "avg_fitness -101.80 远低于目标 300，且 avg_reward 与 avg_fitness 之间差距显著",
+      "reward_components 中 hull_penalty 的平均值远大于 forward_reward 的负向贡献，说明不平衡",
+      "recent_mean_fitness=-96.57",
+      "recent_best_fitness=-91.24"
+    ],
+    "hypotheses": [
+      "奖励函数过度偏向前进速度，导致代理在短期内获得高 forward_reward，但由于高 hull_penalty 与终止惩罚，整体 fitness 低",
+      "termination_penalty -100 每个 episode 造成的固定损失使得代理不愿意冒险尝试更长时间的稳定行走",
+      "当前 hull_penalty 系数 -10 对于不平衡角度的惩罚不足，代理无法学习到保持直立的策略",
+      "Recent mutations are degrading reward quality faster than they explore useful variants."
+    ],
+    "action_plan": [
+      {
+        "change": "将 hull_penalty 系数从 -10.0 改为 -20.0",
+        "rationale": "更大幅度惩罚不平衡角度，促使代理在追求 forward_reward 时更注意稳定性",
+        "expected_signal": "下一轮 hull_penalty 的平均值将更接近 -1700，episode_length 预计会略微增长，avg_fitness 预计上升"
+      },
+      {
+        "change": "将 forward_reward 乘数从 200.0 降至 100.0",
+        "rationale": "降低对速度的过度奖励，减少代理在短期内获得高 forward_reward 的冲动",
+        "expected_signal": "forward_reward 的平均值将约减一半，hull_penalty 的相对重要性提升，导致 avg_fitness 进一步提升"
+      },
+      {
+        "change": "将 termination_penalty 从 -100.0 改为 0.0",
+        "rationale": "消除每 episode 固定损失，减少代理对提前终止的恐惧，鼓励尝试更长的稳定行走",
+        "expected_signal": "avg_reward 下降但 avg_fitness 由于 episode_length 延长而提升"
+      }
+    ],
+    "guardrails": [
+      "不要在奖励函数中添加任何与动作直接相关的正向奖励（避免 reward hacking）",
+      "保持各奖励组件的比例在可解释范围内，避免出现指数级或负无穷大",
+      "任何更改都应仅影响单一组件，避免整体重写奖励结构",
+      "Do not rewrite the full reward function in one step.",
+      "Do not chase higher reward scale when fitness is flat or declining."
+    ],
+    "confidence": "medium"
+  },
+  "reflection_summary": "Structured Reflection:\n- 证据: 平均奖励 1600.37 与 forward_reward 2550.05、hull_penalty -849.68、termination_penalty -100.0 直接对应\n- 证据: episode_lengths 均低于 200，说明大多数 episode 在 200 步左右提前终止\n- 假设: 奖励函数过度偏向前进速度，导致代理在短期内获得高 forward_reward，但由于高 hull_penalty 与终止惩罚，整体 fitness 低\n- 假设: termination_penalty -100 每个 episode 造成的固定损失使得代理不愿意冒险尝试更长时间的稳定行走\n- 计划: 将 hull_penalty 系数从 -10.0 改为 -20.0\n- 计划: 将 forward_reward 乘数从 200.0 降至 100.0\n- 约束: 不要在奖励函数中添加任何与动作直接相关的正向奖励（避免 reward hacking）\n- 约束: 保持各奖励组件的比例在可解释范围内，避免出现指数级或负无穷大"
+}

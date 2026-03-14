@@ -1,0 +1,148 @@
+{
+  "exp_folder": "exp_002",
+  "analysis_method": "evidence-hypothesis-action",
+  "llm_analysis": {
+    "evidence": [
+      "Hull penalty mean (-3906) far exceeds forward reward mean (4614), making the net reward relatively small.",
+      "Average total reward (~191) is low while fitness is negative, implying hidden evaluator heavily penalizes hull angle.",
+      "Term penalty is always zero, so falling episodes are not penalized by the current reward function.",
+      "Episode lengths are mostly short (<400) with only one full 2000‑step episode, indicating frequent failures to sustain progress."
+    ],
+    "hypotheses": [
+      "The hull penalty coefficient (-50) is too large relative to the forward reward coefficient (100), causing the agent to prioritize falling over moving forward.",
+      "The hidden evaluator likely imposes a strong penalty for non‑upright posture that the current reward function under‑represents.",
+      "The lack of a termination penalty for early falls allows the agent to ignore falling, which may be detrimental in the hidden evaluator."
+    ],
+    "action_plan": [
+      {
+        "change": "Reduce hull_penalty coefficient from -50.0 to -10.0.",
+        "rationale": "Directly addresses the imbalance between forward reward and hull penalty observed in the evidence.",
+        "expected_signal": "Average total reward should increase and fitness should move toward positive values."
+      },
+      {
+        "change": "Increase forward_reward coefficient from 100.0 to 200.0.",
+        "rationale": "Compensates for the large hull penalty and encourages forward progress.",
+        "expected_signal": "Average total reward should rise further; episode lengths may increase."
+      }
+    ],
+    "guardrails": [
+      "Do not modify termination logic to reward falling; keep it as a penalty only.",
+      "Avoid changing action_penalty magnitude drastically to prevent reward hacking.",
+      "Do not add new reward components that could lead to reward explosion or masking of true performance."
+    ],
+    "confidence": "medium"
+  },
+  "llm_analysis_raw": "{\n  \"evidence\": [\n    \"Hull penalty mean (-3906) far exceeds forward reward mean (4614), making the net reward relatively small.\",\n    \"Average total reward (~191) is low while fitness is negative, implying hidden evaluator heavily penalizes hull angle.\",\n    \"Term penalty is always zero, so falling episodes are not penalized by the current reward function.\",\n    \"Episode lengths are mostly short (<400) with only one full 2000‑step episode, indicating frequent failures to sustain progress.\"\n  ],\n  \"hypotheses\": [\n    \"The hull penalty coefficient (-50) is too large relative to the forward reward coefficient (100), causing the agent to prioritize falling over moving forward.\",\n    \"The hidden evaluator likely imposes a strong penalty for non‑upright posture that the current reward function under‑represents.\",\n    \"The lack of a termination penalty for early falls allows the agent to ignore falling, which may be detrimental in the hidden evaluator.\"\n  ],\n  \"action_plan\": [\n    {\n      \"change\": \"Reduce hull_penalty coefficient from -50.0 to -10.0.\",\n      \"rationale\": \"Directly addresses the imbalance between forward reward and hull penalty observed in the evidence.\",\n      \"expected_signal\": \"Average total reward should increase and fitness should move toward positive values.\"\n    },\n    {\n      \"change\": \"Increase forward_reward coefficient from 100.0 to 200.0.\",\n      \"rationale\": \"Compensates for the large hull penalty and encourages forward progress.\",\n      \"expected_signal\": \"Average total reward should rise further; episode lengths may increase.\"\n    }\n  ],\n  \"guardrails\": [\n    \"Do not modify termination logic to reward falling; keep it as a penalty only.\",\n    \"Avoid changing action_penalty magnitude drastically to prevent reward hacking.\",\n    \"Do not add new reward components that could lead to reward explosion or masking of true performance.\"\n  ],\n  \"confidence\": \"medium\"\n}",
+  "llm_analysis_summary": "Evidence:\n- Hull penalty mean (-3906) far exceeds forward reward mean (4614), making the net reward relatively small.\n- Average total reward (~191) is low while fitness is negative, implying hidden evaluator heavily penalizes hull angle.\n- Term penalty is always zero, so falling episodes are not penalized by the current reward function.\nHypotheses:\n- The hull penalty coefficient (-50) is too large relative to the forward reward coefficient (100), causing the agent to prioritize falling over moving forward.\n- The hidden evaluator likely imposes a strong penalty for non‑upright posture that the current reward function under‑represents.\n- The lack of a termination penalty for early falls allows the agent to ignore falling, which may be detrimental in the hidden evaluator.\nAction Plan:\n- Reduce hull_penalty coefficient from -50.0 to -10.0. | 理由: Directly addresses the imbalance between forward reward and hull penalty observed in the evidence. | 预期信号: Average total reward should increase and fitness should move toward positive values.\n- Increase forward_reward coefficient from 100.0 to 200.0. | 理由: Compensates for the large hull penalty and encourages forward progress. | 预期信号: Average total reward should rise further; episode lengths may increase.\nGuardrails:\n- Do not modify termination logic to reward falling; keep it as a penalty only.\n- Avoid changing action_penalty magnitude drastically to prevent reward hacking.\n- Do not add new reward components that could lead to reward explosion or masking of true performance.\nConfidence: medium",
+  "reflection_summary": "Evidence:\n- Hull penalty mean (-3906) far exceeds forward reward mean (4614), making the net reward relatively small.\n- Average total reward (~191) is low while fitness is negative, implying hidden evaluator heavily penalizes hull angle.\n- Term penalty is always zero, so falling episodes are not penalized by the current reward function.\nHypotheses:\n- The hull penalty coefficient (-50) is too large relative to the forward reward coefficient (100), causing the agent to prioritize falling over moving forward.\n- The hidden evaluator likely imposes a strong penalty for non‑upright posture that the current reward function under‑represents.\n- The lack of a termination penalty for early falls allows the agent to ignore falling, which may be detrimental in the hidden evaluator.\nAction Plan:\n- Reduce hull_penalty coefficient from -50.0 to -10.0. | 理由: Directly addresses the imbalance between forward reward and hull penalty observed in the evidence. | 预期信号: Average total reward should increase and fitness should move toward positive values.\n- Increase forward_reward coefficient from 100.0 to 200.0. | 理由: Compensates for the large hull penalty and encourages forward progress. | 预期信号: Average total reward should rise further; episode lengths may increase.\nGuardrails:\n- Do not modify termination logic to reward falling; keep it as a penalty only.\n- Avoid changing action_penalty magnitude drastically to prevent reward hacking.\n- Do not add new reward components that could lead to reward explosion or masking of true performance.\nConfidence: medium",
+  "metrics": {
+    "avg_fitness": -91.23991555731948,
+    "avg_reward": 190.96469411863146,
+    "avg_episode_length": 392.7,
+    "diagnostics": {},
+    "reward_components": {
+      "forward": {
+        "values": [
+          4595.01,
+          3314.9,
+          3242.75,
+          4070.2,
+          4376.93,
+          4942.81,
+          6662.03,
+          4160.02,
+          4876.66,
+          5900.44
+        ],
+        "max": 6662.03,
+        "mean": 4614.17,
+        "min": 3242.75
+      },
+      "hull_penalty": {
+        "values": [
+          -1185.24,
+          -1807.64,
+          -2583.13,
+          -1280.19,
+          -1245.73,
+          -894.59,
+          -2170.87,
+          -24559.01,
+          -1475.52,
+          -1867.1
+        ],
+        "max": -894.59,
+        "mean": -3906.9,
+        "min": -24559.01
+      },
+      "vert_penalty": {
+        "values": [
+          -128.34,
+          -138.97,
+          -161.48,
+          -132.6,
+          -138.3,
+          -103.88,
+          -219.3,
+          -169.97,
+          -135.0,
+          -161.71
+        ],
+        "max": -103.88,
+        "mean": -148.95,
+        "min": -219.3
+      },
+      "contact_penalty": {
+        "values": [
+          -360.0,
+          -525.0,
+          -470.0,
+          -225.0,
+          -295.0,
+          -290.0,
+          -400.0,
+          -280.0,
+          -340.0,
+          -375.0
+        ],
+        "max": -225.0,
+        "mean": -356.0,
+        "min": -525.0
+      },
+      "action_penalty": {
+        "values": [
+          -4.21,
+          -6.4,
+          -6.27,
+          -4.35,
+          -4.44,
+          -3.96,
+          -5.53,
+          -69.08,
+          -4.64,
+          -4.67
+        ],
+        "max": -3.96,
+        "mean": -11.35,
+        "min": -69.08
+      },
+      "term_penalty": {
+        "values": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "max": 0.0,
+        "mean": 0.0,
+        "min": 0.0
+      }
+    }
+  }
+}

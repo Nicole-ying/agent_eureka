@@ -167,6 +167,10 @@ class MemoryStore:
     def get_all_experiments(self) -> List[Dict[str, Any]]:
         """获取所有实验记录"""
         return [asdict(record) for record in self._experiments]
+
+    def get_recent_experiments(self, limit: int = 5) -> List[Dict[str, Any]]:
+        recent = self._experiments[-limit:]
+        return [asdict(record) for record in recent]
     
     def get_best_experiment(self) -> Optional[Dict[str, Any]]:
         """获取最佳实验"""
@@ -179,6 +183,43 @@ class MemoryStore:
     def get_reflections(self) -> List[Dict[str, Any]]:
         """获取所有反思记录"""
         return self._reflections.copy()
+
+    def get_recent_reflections(self, limit: int = 5) -> List[Dict[str, Any]]:
+        return self._reflections[-limit:].copy()
+
+    def get_last_action(self) -> Optional[Dict[str, Any]]:
+        if not self._action_history:
+            return None
+        return asdict(self._action_history[-1])
+
+    def invalidate_context(self, key: Optional[str] = None):
+        if key is None:
+            self._cached_context.clear()
+        else:
+            self._cached_context.pop(key, None)
+
+        if self.storage_path:
+            self._save_to_disk()
+
+    def get_progress_snapshot(self) -> Dict[str, Any]:
+        best = self.get_best_experiment()
+        recent = self.get_recent_experiments(limit=5)
+
+        recent_best = max((item["fitness"] for item in recent), default=float('-inf'))
+        recent_mean = (
+            sum(item["fitness"] for item in recent) / len(recent)
+            if recent else float('-inf')
+        )
+
+        return {
+            "total_actions": len(self._action_history),
+            "total_experiments": len(self._experiments),
+            "best_experiment": best,
+            "recent_experiments": recent,
+            "recent_reflections": self.get_recent_reflections(limit=3),
+            "recent_best_fitness": recent_best,
+            "recent_mean_fitness": recent_mean,
+        }
     
     def clear(self):
         """清空所有记录"""

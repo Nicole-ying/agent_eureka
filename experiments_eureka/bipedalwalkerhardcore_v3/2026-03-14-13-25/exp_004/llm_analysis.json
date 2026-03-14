@@ -1,0 +1,119 @@
+{
+  "exp_folder": "exp_004",
+  "analysis_method": "evidence-hypothesis-action",
+  "llm_analysis": {
+    "evidence": [
+      "Episode lengths are consistently around 67–73 steps, far below the maximum 2000, indicating frequent early termination.",
+      "Termination penalty component is always -100.0, while forward reward component averages ~2537.7, making forward progress vastly outweigh falling penalties.",
+      "Hull penalty averages -326.6 with a maximum of -299.73, showing that large hull angles incur relatively small penalties compared to the large forward rewards.",
+      "Average fitness is -98.72, well below the target of 300.0, suggesting the reward structure fails to guide the agent toward the goal."
+    ],
+    "hypotheses": [
+      "The reward function heavily favors forward velocity (weight 200) relative to penalties, encouraging the agent to move forward aggressively and fall quickly (reward hacking).",
+      "The hull angle penalty coefficient (-10) is too low, allowing the agent to tolerate large tilts before the penalty outweighs the forward reward.",
+      "The termination penalty (-100) is insufficient to counterbalance the high forward reward, so falling is not adequately discouraged."
+    ],
+    "action_plan": [
+      {
+        "change": "Increase hull penalty weight from -10.0 to -30.0 (i.e., hull_penalty = -30.0 * abs(state[0])).",
+        "rationale": "A stronger penalty for large hull angles should make the agent more cautious about tilting, reducing premature falls.",
+        "expected_signal": "Hull penalty component becomes more negative; average forward reward may slightly decrease if the agent reduces aggressive tilting; episode length should increase modestly."
+      },
+      {
+        "change": "Increase termination penalty from -100.0 to -300.0 (i.e., termination_penalty = -300.0 if terminated else 0.0).",
+        "rationale": "Making falling more costly relative to forward progress should encourage the agent to maintain stability longer.",
+        "expected_signal": "Termination penalty component becomes more negative; episodes should survive longer; overall reward per episode may decrease but fitness is expected to improve."
+      },
+      {
+        "change": "Reduce forward reward weight from 200.0 to 100.0 (i.e., forward_reward = 100.0 * state[2]).",
+        "rationale": "Lowering the incentive for rapid forward motion should shift the agent’s behavior toward balanced locomotion.",
+        "expected_signal": "Forward reward component halves; agent may prioritize stability; episode length should increase and average fitness may rise."
+      }
+    ],
+    "guardrails": [
+      "Do not remove or set to zero the termination penalty; it must remain to prevent uncontrolled reward hacking.",
+      "Avoid setting the hull penalty weight too high (e.g., > -100) so that the agent cannot make any forward progress.",
+      "Do not increase the forward reward weight beyond its current value; doing so would exacerbate the falling problem."
+    ],
+    "confidence": "medium"
+  },
+  "llm_analysis_raw": "{\n  \"evidence\": [\n    \"Episode lengths are consistently around 67–73 steps, far below the maximum 2000, indicating frequent early termination.\",\n    \"Termination penalty component is always -100.0, while forward reward component averages ~2537.7, making forward progress vastly outweigh falling penalties.\",\n    \"Hull penalty averages -326.6 with a maximum of -299.73, showing that large hull angles incur relatively small penalties compared to the large forward rewards.\",\n    \"Average fitness is -98.72, well below the target of 300.0, suggesting the reward structure fails to guide the agent toward the goal.\"\n  ],\n  \"hypotheses\": [\n    \"The reward function heavily favors forward velocity (weight 200) relative to penalties, encouraging the agent to move forward aggressively and fall quickly (reward hacking).\",\n    \"The hull angle penalty coefficient (-10) is too low, allowing the agent to tolerate large tilts before the penalty outweighs the forward reward.\",\n    \"The termination penalty (-100) is insufficient to counterbalance the high forward reward, so falling is not adequately discouraged.\"\n  ],\n  \"action_plan\": [\n    {\n      \"change\": \"Increase hull penalty weight from -10.0 to -30.0 (i.e., hull_penalty = -30.0 * abs(state[0])).\",\n      \"rationale\": \"A stronger penalty for large hull angles should make the agent more cautious about tilting, reducing premature falls.\",\n      \"expected_signal\": \"Hull penalty component becomes more negative; average forward reward may slightly decrease if the agent reduces aggressive tilting; episode length should increase modestly.\"\n    },\n    {\n      \"change\": \"Increase termination penalty from -100.0 to -300.0 (i.e., termination_penalty = -300.0 if terminated else 0.0).\",\n      \"rationale\": \"Making falling more costly relative to forward progress should encourage the agent to maintain stability longer.\",\n      \"expected_signal\": \"Termination penalty component becomes more negative; episodes should survive longer; overall reward per episode may decrease but fitness is expected to improve.\"\n    },\n    {\n      \"change\": \"Reduce forward reward weight from 200.0 to 100.0 (i.e., forward_reward = 100.0 * state[2]).\",\n      \"rationale\": \"Lowering the incentive for rapid forward motion should shift the agent’s behavior toward balanced locomotion.\",\n      \"expected_signal\": \"Forward reward component halves; agent may prioritize stability; episode length should increase and average fitness may rise.\"\n    }\n  ],\n  \"guardrails\": [\n    \"Do not remove or set to zero the termination penalty; it must remain to prevent uncontrolled reward hacking.\",\n    \"Avoid setting the hull penalty weight too high (e.g., > -100) so that the agent cannot make any forward progress.\",\n    \"Do not increase the forward reward weight beyond its current value; doing so would exacerbate the falling problem.\"\n  ],\n  \"confidence\": \"medium\"\n}",
+  "llm_analysis_summary": "Evidence:\n- Episode lengths are consistently around 67–73 steps, far below the maximum 2000, indicating frequent early termination.\n- Termination penalty component is always -100.0, while forward reward component averages ~2537.7, making forward progress vastly outweigh falling penalties.\n- Hull penalty averages -326.6 with a maximum of -299.73, showing that large hull angles incur relatively small penalties compared to the large forward rewards.\nHypotheses:\n- The reward function heavily favors forward velocity (weight 200) relative to penalties, encouraging the agent to move forward aggressively and fall quickly (reward hacking).\n- The hull angle penalty coefficient (-10) is too low, allowing the agent to tolerate large tilts before the penalty outweighs the forward reward.\n- The termination penalty (-100) is insufficient to counterbalance the high forward reward, so falling is not adequately discouraged.\nAction Plan:\n- Increase hull penalty weight from -10.0 to -30.0 (i.e., hull_penalty = -30.0 * abs(state[0])). | 理由: A stronger penalty for large hull angles should make the agent more cautious about tilting, reducing premature falls. | 预期信号: Hull penalty component becomes more negative; average forward reward may slightly decrease if the agent reduces aggressive tilting; episode length should increase modestly.\n- Increase termination penalty from -100.0 to -300.0 (i.e., termination_penalty = -300.0 if terminated else 0.0). | 理由: Making falling more costly relative to forward progress should encourage the agent to maintain stability longer. | 预期信号: Termination penalty component becomes more negative; episodes should survive longer; overall reward per episode may decrease but fitness is expected to improve.\nGuardrails:\n- Do not remove or set to zero the termination penalty; it must remain to prevent uncontrolled reward hacking.\n- Avoid setting the hull penalty weight too high (e.g., > -100) so that the agent cannot make any forward progress.\n- Do not increase the forward reward weight beyond its current value; doing so would exacerbate the falling problem.\nConfidence: medium",
+  "reflection_summary": "Evidence:\n- Episode lengths are consistently around 67–73 steps, far below the maximum 2000, indicating frequent early termination.\n- Termination penalty component is always -100.0, while forward reward component averages ~2537.7, making forward progress vastly outweigh falling penalties.\n- Hull penalty averages -326.6 with a maximum of -299.73, showing that large hull angles incur relatively small penalties compared to the large forward rewards.\nHypotheses:\n- The reward function heavily favors forward velocity (weight 200) relative to penalties, encouraging the agent to move forward aggressively and fall quickly (reward hacking).\n- The hull angle penalty coefficient (-10) is too low, allowing the agent to tolerate large tilts before the penalty outweighs the forward reward.\n- The termination penalty (-100) is insufficient to counterbalance the high forward reward, so falling is not adequately discouraged.\nAction Plan:\n- Increase hull penalty weight from -10.0 to -30.0 (i.e., hull_penalty = -30.0 * abs(state[0])). | 理由: A stronger penalty for large hull angles should make the agent more cautious about tilting, reducing premature falls. | 预期信号: Hull penalty component becomes more negative; average forward reward may slightly decrease if the agent reduces aggressive tilting; episode length should increase modestly.\n- Increase termination penalty from -100.0 to -300.0 (i.e., termination_penalty = -300.0 if terminated else 0.0). | 理由: Making falling more costly relative to forward progress should encourage the agent to maintain stability longer. | 预期信号: Termination penalty component becomes more negative; episodes should survive longer; overall reward per episode may decrease but fitness is expected to improve.\nGuardrails:\n- Do not remove or set to zero the termination penalty; it must remain to prevent uncontrolled reward hacking.\n- Avoid setting the hull penalty weight too high (e.g., > -100) so that the agent cannot make any forward progress.\n- Do not increase the forward reward weight beyond its current value; doing so would exacerbate the falling problem.\nConfidence: medium",
+  "metrics": {
+    "avg_fitness": -98.71945608608425,
+    "avg_reward": 2073.4496794628913,
+    "avg_episode_length": 67.7,
+    "diagnostics": {},
+    "reward_components": {
+      "forward": {
+        "values": [
+          2474.45,
+          2400.47,
+          3264.32,
+          2487.93,
+          2366.65,
+          2390.55,
+          2525.47,
+          2398.81,
+          2524.29,
+          2544.3
+        ],
+        "max": 3264.32,
+        "mean": 2537.72,
+        "min": 2366.65
+      },
+      "hull": {
+        "values": [
+          -333.44,
+          -299.73,
+          -302.91,
+          -334.09,
+          -329.65,
+          -339.02,
+          -329.46,
+          -329.18,
+          -334.97,
+          -333.76
+        ],
+        "max": -299.73,
+        "mean": -326.62,
+        "min": -339.02
+      },
+      "termination": {
+        "values": [
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0
+        ],
+        "max": -100.0,
+        "mean": -100.0,
+        "min": -100.0
+      },
+      "action": {
+        "values": [
+          -37.02,
+          -34.24,
+          -38.01,
+          -37.06,
+          -37.87,
+          -37.99,
+          -39.03,
+          -37.79,
+          -40.55,
+          -36.98
+        ],
+        "max": -34.24,
+        "mean": -37.65,
+        "min": -40.55
+      }
+    }
+  }
+}

@@ -1,0 +1,229 @@
+{
+  "exp_folder": "exp_005",
+  "single_experiment_analysis": {
+    "exp_folder": "exp_005",
+    "analysis_method": "evidence-hypothesis-action",
+    "llm_analysis": {
+      "evidence": [
+        "avg_fitness is negative (-94.52) while target is 300.0",
+        "avg_episode_length is only 80.7 out of 2000 steps, indicating frequent early termination",
+        "termination_penalty is consistently -300.0 for every episode, dominating the reward",
+        "hull_penalty has a mean of -508.08, which is large relative to forward_reward mean of 3377.73"
+      ],
+      "hypotheses": [
+        "The constant termination penalty of -300.0 is too punitive, causing the agent to be penalized heavily for any fall, even when forward progress is substantial.",
+        "The hull penalty coefficient of -30.0 is too steep, discouraging the agent from taking any forward motion that would increase state[0] (hull angle).",
+        "The combination of a high termination penalty and steep hull penalty prevents the agent from learning a stable gait, leading to early falls and low fitness."
+      ],
+      "action_plan": [
+        {
+          "change": "Reduce hull_penalty coefficient from -30.0 to -10.0.",
+          "rationale": "A less severe hull penalty will allow the agent to explore forward motions without being heavily penalized for minor hull angle deviations.",
+          "expected_signal": "Forward reward should increase or become more stable, episode length should lengthen, and overall fitness should move toward positive values."
+        },
+        {
+          "change": "Lower termination_penalty from -300.0 to -100.0.",
+          "rationale": "Reducing the cost of falling will decrease the negative impact of early terminations, making the fitness more reflective of forward progress.",
+          "expected_signal": "Fitness should increase, average episode length should increase, and the proportion of episodes ending before 2000 steps should decrease."
+        },
+        {
+          "change": "Add a small positive reward for maintaining forward velocity above a threshold (e.g., +5.0 if state[2] > 0.5).",
+          "rationale": "Encourages sustained forward motion without relying solely on the large forward_reward term.",
+          "expected_signal": "Forward reward component should become more consistent, leading to longer episodes and higher fitness."
+        }
+      ],
+      "guardrails": [
+        "Do not remove the termination penalty entirely; keep a penalty to discourage falling.",
+        "Avoid increasing forward_reward scaling to prevent reward hacking through large velocity spikes.",
+        "Do not introduce new penalty terms that could cause instability or reward inversion.",
+        "Do not modify the action_penalty magnitude beyond a small range, as it is already negligible."
+      ],
+      "confidence": "medium"
+    },
+    "llm_analysis_raw": "{\n  \"evidence\": [\n    \"avg_fitness is negative (-94.52) while target is 300.0\",\n    \"avg_episode_length is only 80.7 out of 2000 steps, indicating frequent early termination\",\n    \"termination_penalty is consistently -300.0 for every episode, dominating the reward\",\n    \"hull_penalty has a mean of -508.08, which is large relative to forward_reward mean of 3377.73\",\n    \"action_penalty is small (-6.29) and unlikely to cause major issues\",\n    \"forward_reward values are high but do not offset the large penalties\"\n  ],\n  \"hypotheses\": [\n    \"The constant termination penalty of -300.0 is too punitive, causing the agent to be penalized heavily for any fall, even when forward progress is substantial.\",\n    \"The hull penalty coefficient of -30.0 is too steep, discouraging the agent from taking any forward motion that would increase state[0] (hull angle).\",\n    \"The combination of a high termination penalty and steep hull penalty prevents the agent from learning a stable gait, leading to early falls and low fitness.\"\n  ],\n  \"action_plan\": [\n    {\n      \"change\": \"Reduce hull_penalty coefficient from -30.0 to -10.0.\",\n      \"rationale\": \"A less severe hull penalty will allow the agent to explore forward motions without being heavily penalized for minor hull angle deviations.\",\n      \"expected_signal\": \"Forward reward should increase or become more stable, episode length should lengthen, and overall fitness should move toward positive values.\"\n    },\n    {\n      \"change\": \"Lower termination_penalty from -300.0 to -100.0.\",\n      \"rationale\": \"Reducing the cost of falling will decrease the negative impact of early terminations, making the fitness more reflective of forward progress.\",\n      \"expected_signal\": \"Fitness should increase, average episode length should increase, and the proportion of episodes ending before 2000 steps should decrease.\"\n    },\n    {\n      \"change\": \"Add a small positive reward for maintaining forward velocity above a threshold (e.g., +5.0 if state[2] > 0.5).\",\n      \"rationale\": \"Encourages sustained forward motion without relying solely on the large forward_reward term.\",\n      \"expected_signal\": \"Forward reward component should become more consistent, leading to longer episodes and higher fitness.\"\n    }\n  ],\n  \"guardrails\": [\n    \"Do not remove the termination penalty entirely; keep a penalty to discourage falling.\",\n    \"Avoid increasing forward_reward scaling to prevent reward hacking through large velocity spikes.\",\n    \"Do not introduce new penalty terms that could cause instability or reward inversion.\",\n    \"Do not modify the action_penalty magnitude beyond a small range, as it is already negligible.\"\n  ],\n  \"confidence\": \"medium\"\n}",
+    "llm_analysis_summary": "Evidence:\n- avg_fitness is negative (-94.52) while target is 300.0\n- avg_episode_length is only 80.7 out of 2000 steps, indicating frequent early termination\n- termination_penalty is consistently -300.0 for every episode, dominating the reward\nHypotheses:\n- The constant termination penalty of -300.0 is too punitive, causing the agent to be penalized heavily for any fall, even when forward progress is substantial.\n- The hull penalty coefficient of -30.0 is too steep, discouraging the agent from taking any forward motion that would increase state[0] (hull angle).\n- The combination of a high termination penalty and steep hull penalty prevents the agent from learning a stable gait, leading to early falls and low fitness.\nAction Plan:\n- Reduce hull_penalty coefficient from -30.0 to -10.0. | 理由: A less severe hull penalty will allow the agent to explore forward motions without being heavily penalized for minor hull angle deviations. | 预期信号: Forward reward should increase or become more stable, episode length should lengthen, and overall fitness should move toward positive values.\n- Lower termination_penalty from -300.0 to -100.0. | 理由: Reducing the cost of falling will decrease the negative impact of early terminations, making the fitness more reflective of forward progress. | 预期信号: Fitness should increase, average episode length should increase, and the proportion of episodes ending before 2000 steps should decrease.\nGuardrails:\n- Do not remove the termination penalty entirely; keep a penalty to discourage falling.\n- Avoid increasing forward_reward scaling to prevent reward hacking through large velocity spikes.\n- Do not introduce new penalty terms that could cause instability or reward inversion.\nConfidence: medium",
+    "reflection_summary": "Evidence:\n- avg_fitness is negative (-94.52) while target is 300.0\n- avg_episode_length is only 80.7 out of 2000 steps, indicating frequent early termination\n- termination_penalty is consistently -300.0 for every episode, dominating the reward\nHypotheses:\n- The constant termination penalty of -300.0 is too punitive, causing the agent to be penalized heavily for any fall, even when forward progress is substantial.\n- The hull penalty coefficient of -30.0 is too steep, discouraging the agent from taking any forward motion that would increase state[0] (hull angle).\n- The combination of a high termination penalty and steep hull penalty prevents the agent from learning a stable gait, leading to early falls and low fitness.\nAction Plan:\n- Reduce hull_penalty coefficient from -30.0 to -10.0. | 理由: A less severe hull penalty will allow the agent to explore forward motions without being heavily penalized for minor hull angle deviations. | 预期信号: Forward reward should increase or become more stable, episode length should lengthen, and overall fitness should move toward positive values.\n- Lower termination_penalty from -300.0 to -100.0. | 理由: Reducing the cost of falling will decrease the negative impact of early terminations, making the fitness more reflective of forward progress. | 预期信号: Fitness should increase, average episode length should increase, and the proportion of episodes ending before 2000 steps should decrease.\nGuardrails:\n- Do not remove the termination penalty entirely; keep a penalty to discourage falling.\n- Avoid increasing forward_reward scaling to prevent reward hacking through large velocity spikes.\n- Do not introduce new penalty terms that could cause instability or reward inversion.\nConfidence: medium",
+    "metrics": {
+      "avg_fitness": -94.51672163320407,
+      "avg_reward": 2563.368975581476,
+      "avg_episode_length": 80.7,
+      "diagnostics": {},
+      "reward_components": {
+        "forward_reward": {
+          "values": [
+            3340.67,
+            4047.77,
+            3248.59,
+            3235.71,
+            3309.71,
+            3305.44,
+            3281.52,
+            3343.4,
+            3400.52,
+            3263.98
+          ],
+          "max": 4047.77,
+          "mean": 3377.73,
+          "min": 3235.71
+        },
+        "hull_penalty": {
+          "values": [
+            -382.78,
+            -1679.08,
+            -367.42,
+            -384.49,
+            -378.34,
+            -353.3,
+            -445.82,
+            -379.31,
+            -354.52,
+            -355.69
+          ],
+          "max": -353.3,
+          "mean": -508.08,
+          "min": -1679.08
+        },
+        "action_penalty": {
+          "values": [
+            -6.21,
+            -7.59,
+            -5.49,
+            -6.25,
+            -6.21,
+            -6.2,
+            -6.37,
+            -6.2,
+            -6.23,
+            -6.12
+          ],
+          "max": -5.49,
+          "mean": -6.29,
+          "min": -7.59
+        },
+        "termination_penalty": {
+          "values": [
+            -300.0,
+            -300.0,
+            -300.0,
+            -300.0,
+            -300.0,
+            -300.0,
+            -300.0,
+            -300.0,
+            -300.0,
+            -300.0
+          ],
+          "max": -300.0,
+          "mean": -300.0,
+          "min": -300.0
+        }
+      }
+    }
+  },
+  "trend_analysis": {
+    "total_experiments": 3,
+    "recent_window": 5,
+    "recent_experiments": [
+      {
+        "exp_folder": "exp_002",
+        "avg_fitness": -91.23991555731948
+      },
+      {
+        "exp_folder": "exp_004",
+        "avg_fitness": -98.71945608608424
+      },
+      {
+        "exp_folder": "exp_005",
+        "avg_fitness": -94.51672163320409
+      }
+    ],
+    "trend": {
+      "direction": "unstable",
+      "recent_best": -91.23991555731948,
+      "recent_worst": -98.71945608608424,
+      "recent_mean": -94.82536442553594
+    },
+    "all_time_best": {
+      "exp_folder": "exp_002",
+      "avg_fitness": -91.23991555731948,
+      "avg_reward": 190.96469411863143
+    },
+    "rollback_recommendation": {
+      "should_rollback": false,
+      "reason": "最近实验表现正常，继续探索新方向",
+      "gap": 0.0
+    },
+    "reflection_plan": {
+      "method": "trend-evidence-to-mutation-constraints",
+      "evidence": [
+        "recent_mean_fitness=-94.83",
+        "recent_best_fitness=-91.24",
+        "trend_direction=unstable"
+      ],
+      "hypotheses": [
+        "Mutation step size is too large; search lacks local attribution."
+      ],
+      "action_plan": [
+        {
+          "change": "Limit the next reward revision to 1-2 local changes.",
+          "rationale": "Small mutations preserve attribution across experiments.",
+          "expected_signal": "If the hypothesis is correct, fitness direction becomes easier to interpret."
+        }
+      ],
+      "guardrails": [
+        "Do not rewrite the full reward function in one step.",
+        "Do not chase higher reward scale when fitness is flat or declining."
+      ],
+      "confidence": "medium"
+    },
+    "reflection_summary": "Trend Reflection:\n- recent_mean_fitness=-94.83\n- recent_best_fitness=-91.24\n- trend_direction=unstable\n- 假设: Mutation step size is too large; search lacks local attribution.\n- 下一步: Limit the next reward revision to 1-2 local changes."
+  },
+  "recommendations": [
+    "Reduce hull_penalty coefficient from -30.0 to -10.0.",
+    "Lower termination_penalty from -300.0 to -100.0.",
+    "Add a small positive reward for maintaining forward velocity above a threshold (e.g., +5.0 if state[2] > 0.5)."
+  ],
+  "structured_reflection": {
+    "method": "evidence-hypothesis-minimal-change",
+    "evidence": [
+      "avg_fitness is negative (-94.52) while target is 300.0",
+      "avg_episode_length is only 80.7 out of 2000 steps, indicating frequent early termination",
+      "termination_penalty is consistently -300.0 for every episode, dominating the reward",
+      "hull_penalty has a mean of -508.08, which is large relative to forward_reward mean of 3377.73",
+      "recent_mean_fitness=-94.83",
+      "recent_best_fitness=-91.24"
+    ],
+    "hypotheses": [
+      "The constant termination penalty of -300.0 is too punitive, causing the agent to be penalized heavily for any fall, even when forward progress is substantial.",
+      "The hull penalty coefficient of -30.0 is too steep, discouraging the agent from taking any forward motion that would increase state[0] (hull angle).",
+      "The combination of a high termination penalty and steep hull penalty prevents the agent from learning a stable gait, leading to early falls and low fitness.",
+      "Mutation step size is too large; search lacks local attribution."
+    ],
+    "action_plan": [
+      {
+        "change": "Reduce hull_penalty coefficient from -30.0 to -10.0.",
+        "rationale": "A less severe hull penalty will allow the agent to explore forward motions without being heavily penalized for minor hull angle deviations.",
+        "expected_signal": "Forward reward should increase or become more stable, episode length should lengthen, and overall fitness should move toward positive values."
+      },
+      {
+        "change": "Lower termination_penalty from -300.0 to -100.0.",
+        "rationale": "Reducing the cost of falling will decrease the negative impact of early terminations, making the fitness more reflective of forward progress.",
+        "expected_signal": "Fitness should increase, average episode length should increase, and the proportion of episodes ending before 2000 steps should decrease."
+      },
+      {
+        "change": "Add a small positive reward for maintaining forward velocity above a threshold (e.g., +5.0 if state[2] > 0.5).",
+        "rationale": "Encourages sustained forward motion without relying solely on the large forward_reward term.",
+        "expected_signal": "Forward reward component should become more consistent, leading to longer episodes and higher fitness."
+      }
+    ],
+    "guardrails": [
+      "Do not remove the termination penalty entirely; keep a penalty to discourage falling.",
+      "Avoid increasing forward_reward scaling to prevent reward hacking through large velocity spikes.",
+      "Do not introduce new penalty terms that could cause instability or reward inversion.",
+      "Do not modify the action_penalty magnitude beyond a small range, as it is already negligible.",
+      "Do not rewrite the full reward function in one step."
+    ],
+    "confidence": "medium"
+  },
+  "reflection_summary": "Structured Reflection:\n- 证据: avg_fitness is negative (-94.52) while target is 300.0\n- 证据: avg_episode_length is only 80.7 out of 2000 steps, indicating frequent early termination\n- 假设: The constant termination penalty of -300.0 is too punitive, causing the agent to be penalized heavily for any fall, even when forward progress is substantial.\n- 假设: The hull penalty coefficient of -30.0 is too steep, discouraging the agent from taking any forward motion that would increase state[0] (hull angle).\n- 计划: Reduce hull_penalty coefficient from -30.0 to -10.0.\n- 计划: Lower termination_penalty from -300.0 to -100.0.\n- 约束: Do not remove the termination penalty entirely; keep a penalty to discourage falling.\n- 约束: Avoid increasing forward_reward scaling to prevent reward hacking through large velocity spikes."
+}

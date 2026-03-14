@@ -203,6 +203,79 @@ def get_context() -> Dict[str, Any]:
     }
 
 
+def _needs_global_info_refresh(memory) -> bool:
+    if memory is None or not hasattr(memory, "has_context"):
+        return True
+    if not memory.has_context("global_info"):
+        return True
+
+    global_info = memory.get_context("global_info", {})
+    if not isinstance(global_info, dict):
+        return True
+
+    return global_info.get("env_id") != getattr(config, "ENV_ID", None)
+
+
+def _get_latest_successful_experiment(memory) -> Optional[Dict[str, Any]]:
+    if memory is None or not hasattr(memory, "get_recent_experiments"):
+        return None
+    recent = memory.get_recent_experiments(limit=1)
+    return recent[-1] if recent else None
+
+
+def _build_planner_guidance(perception: Dict[str, Any], external_context: Dict[str, Any]) -> Dict[str, Any]:
+    memory = perception.get("memory")
+    recent_actions = [item for item in perception.get("recent_actions", []) if item]
+    total_experiments = perception.get("total_experiments", 0)
+    best_fitness = perception.get("best_fitness", float("-inf"))
+    latest_exp = external_context.get("latest_exp")
+    progress = perception.get("progress", {}) or {}
+    latest_train = memory.get_context("latest_train_result", {}) if memory and hasattr(memory, "get_context") else {}
+    diagnostics = latest_train.get("diagnostics", {}) if isinstance(latest_train, dict) else {}
+
+    recommendations = []
+    primary_tool = None
+    primary_reason = None
+
+    if _needs_global_info_refresh(memory):
+        primary_tool = "get_global_info"
+        primary_reason = "Environment context is missing or stale for the current ENV_ID."
+        recommendations.append("Refresh environment context before designing or revising rewards.")
+    elif recent_actions and recent_actions[-1] == "train_model" and latest_exp:
+        primary_tool = "analyze_result"
+        primary_reason = "A training run just finished; diagnose the latest experiment before proposing another reward."
+        recommendations.append(f"Analyze {latest_exp} immediately to extract concrete bugs and weight issues.")
+    elif diagnostics.get("reward_hacking_risk"):
+        primary_tool = "smart_reflection"
+        primary_reason = "Latest training shows reward/fitness mismatch signals; use comprehensive reflection before more training."
+        recommendations.extend(diagnostics.get("signals", []))
+    elif total_experiments >= 3 and best_fitness < 0:
+        primary_tool = "analyze_trend"
+        primary_reason = "Several experiments remain below zero fitness; inspect the trend before continuing blind exploration."
+        recommendations.append("Look for stagnation or reward hacking across recent experiments.")
+    elif total_experiments == 0:
+        primary_tool = "train_model"
+        primary_reason = "Environment context is available and no experiments have been run yet."
+        recommendations.append("Start with a small, structured reward aligned with fitness rather than high-scale shaping.")
+    else:
+        primary_tool = "train_model"
+        primary_reason = "Recent context and diagnostics are available; train a carefully revised reward with only 1-2 changes."
+        recommendations.append("Prefer small, attributable edits over full rewrites.")
+
+    recent_reflections = []
+    if memory and hasattr(memory, "get_recent_reflections"):
+        recent_reflections = memory.get_recent_reflections(limit=2)
+
+    return {
+        "primary_tool": primary_tool,
+        "primary_reason": primary_reason,
+        "recommendations": recommendations,
+        "recent_reflections": recent_reflections,
+        "latest_experiment": latest_exp,
+        "progress": progress,
+    }
+
+
 def load_system_prompt(env_id: Optional[str] = None) -> str:
     """
     Load and render system prompt with environment configuration.
@@ -456,22 +529,29 @@ def decide_action(perception: Dict[str, Any]) -> Dict[str, Any]:
         决策字典 (tool, args, reason)
     """
     external_context = perception.get("external_context", {})
+    memory = perception.get("memory")
 
     # Bootstrap perception: force get_global_info once when not cached.
     try:
-        memory = perception.get("memory")
-        if memory and hasattr(memory, "has_context"):
-            if not memory.has_context("global_info"):
-                # Only do this early to avoid interrupting later iterations.
-                # This also helps when resuming with existing experiments but empty cached_context.
-                if perception.get("iteration", 1) <= 1:
-                    return {
-                        "tool": "get_global_info",
-                        "args": {},
-                        "reason": "Bootstrap perception: global_info not cached",
-                    }
+        if _needs_global_info_refresh(memory) and perception.get("iteration", 1) <= 2:
+            return {
+                "tool": "get_global_info",
+                "args": {},
+                "reason": "Bootstrap perception: global_info missing or stale for current environment",
+            }
     except Exception:
         pass
+
+    latest_exp = external_context.get("latest_exp")
+    recent_actions = [item for item in perception.get("recent_actions", []) if item]
+    if recent_actions and recent_actions[-1] == "train_model" and latest_exp:
+        return {
+            "tool": "analyze_result",
+            "args": {"exp_folder": latest_exp},
+            "reason": "Workflow guardrail: always analyze the latest experiment immediately after training.",
+        }
+
+    planner_guidance = _build_planner_guidance(perception, external_context)
     
     # 从 config 获取环境 ID（如果有的话）
     env_id = getattr(config, 'ENV_ID', None)
@@ -592,7 +672,7 @@ def decide_action(perception: Dict[str, Any]) -> Dict[str, Any]:
                 "Return JSON ONLY in the exact schema below (no extra text):\n\n"
                 "{\n"
                 '  \"tool\": \"train_model\",\n'
-                '  \"args\": {\"compute_reward\": \"def compute_reward(self, pos, action, state, terminated):\\n    ...\\n    return total_reward, components_dict\"},\n'
+                '  \"args\": {\"compute_reward\": \"def compute_reward(self, ...):\\n    ...\\n    return total_reward, components_dict\"},\n'
                 '  \"reason\": \"why this new reward should improve fitness\"\n'
                 "}\n\n"
                 "Constraints:\n"
@@ -877,6 +957,36 @@ def _summarize_llm_analysis(llm_analysis: Any, max_each: int = 4) -> str:
     Goal: keep it short, actionable, and stable-length for prompt injection.
     """
     if isinstance(llm_analysis, dict):
+        if any(key in llm_analysis for key in ("evidence", "hypotheses", "action_plan", "guardrails")):
+            parts: List[str] = []
+            evidence = llm_analysis.get("evidence") or []
+            hypotheses = llm_analysis.get("hypotheses") or []
+            action_plan = llm_analysis.get("action_plan") or []
+            guardrails = llm_analysis.get("guardrails") or []
+
+            if evidence:
+                parts.append("Evidence:")
+                for item in evidence[:max_each]:
+                    parts.append(f"- {_clean_md_line(str(item))}")
+            if hypotheses:
+                parts.append("Hypotheses:")
+                for item in hypotheses[:max_each]:
+                    parts.append(f"- {_clean_md_line(str(item))}")
+            if action_plan:
+                parts.append("Action Plan:")
+                for item in action_plan[:max_each]:
+                    if isinstance(item, dict):
+                        parts.append(f"- {_clean_md_line(str(item.get('change', '')))}")
+                    else:
+                        parts.append(f"- {_clean_md_line(str(item))}")
+            if guardrails:
+                parts.append("Guardrails:")
+                for item in guardrails[:max_each]:
+                    parts.append(f"- {_clean_md_line(str(item))}")
+            if llm_analysis.get("confidence"):
+                parts.append(f"Confidence: {_clean_md_line(str(llm_analysis.get('confidence')))}")
+            return "\n".join([p for p in parts if p]).strip()
+
         issues = llm_analysis.get("identified_issues") or llm_analysis.get("issues") or []
         improvements = llm_analysis.get("suggested_improvements") or llm_analysis.get("improvements") or []
         parts: List[str] = []
@@ -996,11 +1106,33 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
     # 添加已获取的全局信息摘要（如果存在）
     if perception:
         memory = perception.get("memory")
+        planner_guidance = _build_planner_guidance(perception, context)
+
+        lines.append("\n" + "="*50)
+        lines.append("🧭 Planner guidance:")
+        lines.append("="*50)
+        lines.append(f"Recommended next tool: {planner_guidance['primary_tool']}")
+        lines.append(f"Reason: {planner_guidance['primary_reason']}")
+        if planner_guidance.get("recommendations"):
+            lines.append("Planning notes:")
+            for rec in planner_guidance["recommendations"][:4]:
+                lines.append(f"- {rec}")
+        lines.append("Follow this guidance unless you can clearly justify a better alternative.")
+
         if memory and memory.has_context("global_info"):
             global_info = memory.get_context("global_info")
             lines.append("\n" + "="*50)
             lines.append("📚 Environment info summary:")
             lines.append("="*50)
+
+            env_profile = global_info.get("env_profile", {})
+            env_id = global_info.get("env_id")
+            if env_id:
+                lines.append(f"Environment ID: {env_id}")
+            if env_profile:
+                lines.append(f"Eval episodes: {env_profile.get('eval_episodes')}")
+                lines.append(f"Max eval steps: {env_profile.get('max_eval_steps')}")
+                lines.append(f"Fitness threshold: {env_profile.get('fitness_threshold')}")
             
             task_desc = global_info.get("task_description", "")
             if task_desc:
@@ -1021,6 +1153,23 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
             
             lines.append("="*50)
             lines.append("💡 You already have the environment info; design the reward based on it.")
+
+        if memory and hasattr(memory, "get_recent_reflections"):
+            reflections = memory.get_recent_reflections(limit=3)
+            if reflections:
+                lines.append("\n" + "="*60)
+                lines.append("🧠 Reflection memory:")
+                lines.append("="*60)
+                for item in reflections[-3:]:
+                    source_tool = item.get("source_tool", "reflection")
+                    exp_folder = item.get("exp_folder") or "n/a"
+                    summary = item.get("summary")
+                    lines.append(f"- {source_tool} ({exp_folder})")
+                    if isinstance(summary, list):
+                        for entry in summary[:3]:
+                            lines.append(f"  • {entry}")
+                    elif isinstance(summary, str) and summary.strip():
+                        lines.append(f"  {summary[:500]}")
     
     # 🎯 核心功能：注入最近的分析结果（摘要版，防止 prompt 失控变长）
     if perception and total_exp > 0:
@@ -1042,14 +1191,6 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
                     
                     lines.append(f"\n📊 {exp_folder}:")
                     lines.append(f"   fitness: {metrics.get('avg_fitness', 0):.2f}")
-                    
-                    reward_code = _load_reward_code(exp_folder)
-                    if reward_code:
-                        lines.append(f"   📝 Reward code:")
-                        lines.append("   ```python")
-                        for code_line in reward_code.split('\n'):
-                            lines.append(f"   {code_line}")
-                        lines.append("   ```")
                     
                     # 添加LLM诊断摘要（结构化、条目化、限条数）
                     summary = llm_analysis if llm_analysis_summary else _summarize_llm_analysis(llm_analysis, max_each=4)
@@ -1092,8 +1233,7 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
                     else:
                         lines.append("Example: analyze_result(\"exp_XXX\")  # replace with the latest experiment folder")
                     lines.append("")
-                    lines.append("Remember: analyze_result finds ~90% of bugs and yields ~75% improvement success!")
-                    lines.append("It is more specific than analyze_trend and provides actionable plans!")
+                    lines.append("Use analysis to derive evidence, hypotheses, and a minimal-change plan before the next mutation.")
                     lines.append("="*60)
                 
                 # 检测重复调用模式，提供明确建议（不强制）
@@ -1147,7 +1287,7 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
                 lines.append(f"- iter {it}: {tool} => {status}{summary}")
     
 
-    # ---------------- 注入：Stuck Detection 和 Auto-Rollback ---------------- #
+    # ---------------- 注入：Stuck Detection（不自动泄漏最佳代码） ---------------- #
     if perception and perception.get("memory"):
         mem = perception.get("memory")
         if hasattr(mem, 'get_all_experiments'):
@@ -1170,35 +1310,8 @@ def build_user_prompt(context: Dict[str, Any], perception: Optional[Dict[str, An
                     lines.append("【SYSTEM CRITICAL WARNING】: YOU ARE SEVERELY STUCK OR DEGRADING!")
                     lines.append("Your last 3 experiments performed extremely poorly compared to your best record (" + str(round(best_fit_val, 2)) + ").")
                     lines.append("You are in a reward-hacking or parameter-overfitting loop.")
-                    lines.append("You MUST base your next mutation tightly around the historical best reward code!")
+                    lines.append("Do not respond by rewriting everything. Use structured reflection or explicit historical comparison first.")
                     lines.append("🔥"*20)
-            
-            if best_exp:
-                import os
-                best_name = best_exp.get('name', '')
-                best_fit_val = best_exp.get('fitness', 0)
-                # 尝试多个可能的路径，为了兼容不同运行目录
-                possible_paths = [
-                    os.path.join("experiments_eureka", best_name, "compute_reward.py"),
-                    os.path.join("fqy_mvp", "experiments_eureka", best_name, "compute_reward.py")
-                ]
-                best_code_path = None
-                for p in possible_paths:
-                    if os.path.exists(p):
-                        best_code_path = p
-                        break
-                
-                if best_code_path:
-                    with open(best_code_path, "r", encoding="utf-8") as f:
-                        best_code = f.read()
-                    lines.append("\n" + "⭐"*20)
-                    lines.append(f"【AUTO-ROLLBACK BASELINE】: Your historical BEST experiment is {best_name} (Fitness: {best_fit_val:.2f})")
-                    lines.append("Here is the EXACT CODE for your BEST reward function:")
-                    lines.append("```python")
-                    lines.append(best_code.strip())
-                    lines.append("```")
-                    lines.append("This is your most valuable asset. Please base your next mutation tightly around THIS code.")
-                    lines.append("⭐"*20)
     # ---------------- 注入完毕 ---------------- #
 
     # 添加状态提示（不要用"第一次迭代"这种误导性词汇）

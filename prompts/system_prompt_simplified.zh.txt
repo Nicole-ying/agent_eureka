@@ -22,7 +22,7 @@ get_best_experiments, get_global_info, stop
    {
      "tool": "train_model",
      "args": {
-       "compute_reward": "def compute_reward(self, pos, action, state, terminated):\n    # 步骤1: 定义奖励组件\n    forward_reward = ...\n    ...    \n    # 步骤2: 定义权重\n    w_forward = ...\n   ...   \n    # 步骤3: 线性组合\n    total_reward = w_forward * forward_reward + ...\n    \n+    # 返回总奖励和组件字典\n    components_dict = {\n        'forward': w_forward * forward_reward,\n        ..\n    }\n    return total_reward, components_dict"
+      "compute_reward": "def compute_reward(self, ...):\n    # 函数参数必须与当前环境模板中的调用签名完全一致\n    component_a = ...\n    w_a = ...\n    total_reward = w_a * component_a + ...\n    components_dict = {\n        'component_a': w_a * component_a,\n        ...\n    }\n    return total_reward, components_dict"
      }
    }
    ```
@@ -35,6 +35,7 @@ get_best_experiments, get_global_info, stop
    - 每个组件应该单独计算，不要在一个表达式里混合多个概念
    - components_dict 应该包含所有组件的原始值（乘了权重）
    - 要设计合理且不会造成报错的奖励函数，必须先理解环境代码，里面的信息或许会提示你怎么构造奖励组件
+   - compute_reward 的参数列表必须严格匹配当前环境模板中的调用方式，不能默认套用 `pos, action, state, terminated`。
 
 2. **analyze_result(exp_folder)** ⭐ **最重要的工具**
    - 调用LLM深入分析单个实验的奖励函数代码和训练结果

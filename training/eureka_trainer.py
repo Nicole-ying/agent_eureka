@@ -17,6 +17,7 @@ import os
 import json
 import shutil
 import sys
+from pathlib import Path
 
 # 添加项目根目录到 Python 路径（必须在导入其他模块之前）
 current_file_dir = os.path.dirname(os.path.abspath(__file__))
@@ -31,11 +32,45 @@ if fqy_mvp_dir not in sys.path:
 
 import numpy as np
 import gymnasium as gym
+import torch
 from gymnasium.envs.registration import register
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
+from stable_baselines3.common.vec_env import DummyVecEnv
 
 import config
+from env_config_loader import get_env_config
+from env_template_registry import build_dynamic_env_id, get_env_template_spec
+
+
+def _ensure_package_dir(path):
+    """确保目录可作为 Python 包导入。"""
+    os.makedirs(path, exist_ok=True)
+    init_file = os.path.join(path, '__init__.py')
+    if not os.path.exists(init_file):
+        with open(init_file, 'w', encoding='utf-8') as f:
+            f.write('')
+
+
+def _build_module_path(exp_path):
+    """根据实验目录构造可导入的模块路径。"""
+    relative_path = os.path.relpath(exp_path, fqy_mvp_dir)
+    relative_parts = relative_path.split(os.sep)
+    module_parts = ['fqy_mvp'] + relative_parts + ['env_code', 'env']
+    return '.'.join(module_parts)
+
+
+def _prepare_experiment_package_dirs(exp_path):
+    """为实验目录链补齐 __init__.py，避免动态 import 失败。"""
+    relative_path = os.path.relpath(exp_path, fqy_mvp_dir)
+    current_path = fqy_mvp_dir
+    _ensure_package_dir(current_path)
+
+    for part in relative_path.split(os.sep):
+        current_path = os.path.join(current_path, part)
+        _ensure_package_dir(current_path)
+
+    _ensure_package_dir(os.path.join(exp_path, 'env_code'))
 
 
 class EpisodeRecorderCallback(BaseCallback):
@@ -62,6 +97,91 @@ class EpisodeRecorderCallback(BaseCallback):
         return True
 
 
+def evaluate_training_progress(model, env, eval_episodes=5, max_steps=1600, seed=None):
+    """训练中周期评估，输出接近 stable-eureka 的均值轨迹。"""
+    rewards = []
+    episode_lengths = []
+    info_means = {}
+
+    for episode in range(eval_episodes):
+        if seed is None:
+            obs, _ = env.reset()
+        else:
+            obs, _ = env.reset(seed=seed + episode)
+
+        done = False
+        steps = 0
+        episode_reward = 0.0
+        episode_info_totals = {}
+
+        while not done and steps < max_steps:
+            action, _ = model.predict(obs, deterministic=True)
+            obs, reward, terminated, truncated, info = env.step(action)
+            episode_reward += float(reward)
+
+            for key, value in info.items():
+                if isinstance(value, (int, float)):
+                    episode_info_totals[key] = episode_info_totals.get(key, 0.0) + float(value)
+
+            done = bool(terminated or truncated)
+            steps += 1
+
+        rewards.append(episode_reward)
+        episode_lengths.append(float(steps))
+
+        for key, value in episode_info_totals.items():
+            info_means.setdefault(key, []).append(float(value))
+
+    results = {
+        key: float(np.mean(values))
+        for key, values in info_means.items()
+    }
+    results["reward"] = float(np.mean(rewards)) if rewards else 0.0
+    results["episode_length"] = float(np.mean(episode_lengths)) if episode_lengths else 0.0
+    return results
+
+
+class PeriodicEvalCallback(BaseCallback):
+    """训练中周期评估，并将结果持续写入 evals.json。"""
+
+    def __init__(self, eval_env, eval_episodes, eval_freq, log_path, max_steps, seed=None, verbose=0):
+        super().__init__(verbose)
+        self.eval_env = eval_env
+        self.eval_episodes = eval_episodes
+        self.eval_freq = max(1, int(eval_freq))
+        self.log_path = log_path
+        self.max_steps = max_steps
+        self.seed = seed
+        self.results_dict = {"timesteps": []}
+
+    def _on_step(self):
+        if self.eval_freq > 0 and self.n_calls % self.eval_freq == 0:
+            results = evaluate_training_progress(
+                self.model,
+                self.eval_env,
+                eval_episodes=self.eval_episodes,
+                max_steps=self.max_steps,
+                seed=self.seed,
+            )
+
+            self.results_dict["timesteps"].append(int(self.num_timesteps))
+            for key, value in results.items():
+                self.results_dict.setdefault(key, []).append(value)
+
+            with open(self.log_path, 'w', encoding='utf-8') as f:
+                json.dump(self.results_dict, f, indent=2)
+
+            print(
+                "      📍 中途评估: "
+                f"t={self.num_timesteps}, "
+                f"fitness={results.get('fitness_score', 0.0):.2f}, "
+                f"reward={results.get('reward', 0.0):.2f}, "
+                f"ep_len={results.get('episode_length', 0.0):.1f}"
+            )
+
+        return True
+
+
 def _indent_code(code: str, indent_level: int = 1) -> str:
     """
     给代码添加缩进（用于将函数添加到类中）
@@ -77,6 +197,62 @@ def _indent_code(code: str, indent_level: int = 1) -> str:
     lines = code.split('\n')
     indented_lines = [indent + line if line.strip() else line for line in lines]
     return '\n'.join(indented_lines)
+
+
+def _resolve_env_registration(env_id: str):
+    """根据 env_id 解析模板路径、环境类和注册参数。"""
+    spec = get_env_template_spec(env_id)
+    template_path = spec.resolve_template_path(Path(fqy_mvp_dir))
+    if not template_path:
+        raise FileNotFoundError(
+            f"环境 '{env_id}' 已注册，但未找到模板文件。"
+            f" 请检查 EnvTemplateRegistry 中的 template_candidates: {spec.template_candidates}"
+        )
+
+    max_episode_steps = spec.default_max_episode_steps or getattr(config, 'MAX_EVAL_STEPS', 1600)
+    try:
+        env_config = get_env_config(env_id)
+        max_episode_steps = int(env_config.max_eval_steps)
+    except Exception:
+        pass
+
+    return {
+        "template_path": str(template_path),
+        "env_class_name": spec.env_class_name,
+        "env_kwargs": dict(spec.env_kwargs),
+        "max_episode_steps": max_episode_steps,
+    }
+
+
+def _resolve_activation_fn(name):
+    if not name:
+        return None
+    if not hasattr(torch.nn, name):
+        raise ValueError(f"Unsupported activation_fn: {name}")
+    return getattr(torch.nn, name)
+
+
+def _build_policy_kwargs(hyper):
+    policy_kwargs = hyper.get("policy_kwargs")
+    if not isinstance(policy_kwargs, dict):
+        return None
+
+    resolved = dict(policy_kwargs)
+    activation_fn = resolved.get("activation_fn")
+    if isinstance(activation_fn, str):
+        resolved["activation_fn"] = _resolve_activation_fn(activation_fn)
+
+    return resolved
+
+
+def _build_train_env(env_unique_id: str, num_envs: int):
+    if num_envs <= 1:
+        return gym.make(env_unique_id, render_mode=None)
+
+    def _make_env():
+        return gym.make(env_unique_id, render_mode=None)
+
+    return DummyVecEnv([_make_env for _ in range(num_envs)])
 
 
 def train_and_evaluate(
@@ -118,17 +294,18 @@ def train_and_evaluate(
     print(f"   🌱 随机种子: {seed if seed is not None else 'Random'}")
     print(f"   📊 训练步数: {timesteps}")
     print(f"   💾 保存路径: {exp_path}")
+    if ppo_hyperparams:
+        print(f"   ⚙️  PPO 超参已从环境配置加载")
     
     # ==================== 步骤 1: 复制环境模板 ====================
     print(f"\n   📋 步骤 1/4: 复制环境模板...")
     
-    # 获取当前文件所在目录
-    current_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    env_template_path = os.path.join(current_dir, 'envs', 'bipedal_walker_eureka', 'env.py')
+    env_registration = _resolve_env_registration(env_id)
+    env_template_path = env_registration['template_path']
     
     # 创建实验目录的 env_code 子目录
     env_code_dir = os.path.join(exp_path, 'env_code')
-    os.makedirs(env_code_dir, exist_ok=True)
+    _prepare_experiment_package_dirs(exp_path)
     
     # 复制环境文件
     env_file_path = os.path.join(env_code_dir, 'env.py')
@@ -165,15 +342,13 @@ def train_and_evaluate(
     # 构建模块路径（类似原始 Eureka）
     # 例如：fqy_mvp.experiments_eureka.exp_001.env_code.env:BipedalWalker
     
-    # 获取实验目录的相对路径（相对于项目根目录）
     exp_name = os.path.basename(exp_path)  # 例如 "exp_001"
-    exp_parent = os.path.basename(os.path.dirname(exp_path))  # 例如 "experiments_eureka"
-    
-    module_path = f"fqy_mvp.{exp_parent}.{exp_name}.env_code.env"
-    env_class_name = "BipedalWalker"
+    module_path = _build_module_path(exp_path)
+    env_class_name = env_registration['env_class_name']
+    env_kwargs = env_registration['env_kwargs']
     
     # 生成唯一的环境 ID
-    env_unique_id = f"{exp_name}_BipedalWalker-v0"
+    env_unique_id = build_dynamic_env_id(exp_name, env_id)
     
     print(f"      📦 模块路径: {module_path}")
     print(f"      🏷️  环境 ID: {env_unique_id}")
@@ -182,7 +357,8 @@ def train_and_evaluate(
         register(
             id=env_unique_id,
             entry_point=f"{module_path}:{env_class_name}",
-            max_episode_steps=config.MAX_EVAL_STEPS,
+            kwargs=env_kwargs,
+            max_episode_steps=env_registration['max_episode_steps'],
         )
         print(f"      ✅ 环境已注册: {env_unique_id}")
     except Exception as e:
@@ -197,16 +373,19 @@ def train_and_evaluate(
         np.random.seed(seed)
     
     # 创建环境
-    print(f"      🎮 创建环境: {env_unique_id}")
+    num_envs = int(getattr(config, 'TRAIN_NUM_ENVS', 1))
+    print(f"      🎮 创建环境: {env_unique_id} (num_envs={num_envs})")
     try:
-        env = gym.make(env_unique_id, render_mode=None)
+        env = _build_train_env(env_unique_id, num_envs)
+        eval_env = gym.make(env_unique_id, render_mode=None)
         print(f"      ✅ 环境创建成功")
     except Exception as e:
         print(f"      ❌ 环境创建失败: {e}")
         raise
     
     # 检查环境是否有 compute_fitness_score 方法
-    if hasattr(env.unwrapped, 'compute_fitness_score'):
+    eval_env_unwrapped = eval_env.unwrapped
+    if hasattr(eval_env_unwrapped, 'compute_fitness_score'):
         print(f"      ✅ 环境包含 compute_fitness_score 方法")
     else:
         print(f"      ⚠️  警告：环境没有 compute_fitness_score 方法")
@@ -214,8 +393,9 @@ def train_and_evaluate(
     # 创建 PPO 模型
     print(f"      🤖 创建 PPO 模型...")
     hyper = ppo_hyperparams or {}
+    policy_kwargs = _build_policy_kwargs(hyper)
     model = PPO(
-        "MlpPolicy",
+        hyper.get("policy", "MlpPolicy"),
         env,
         verbose=0,
         learning_rate=hyper.get("learning_rate", 3e-4),
@@ -223,18 +403,32 @@ def train_and_evaluate(
         batch_size=int(hyper.get("batch_size", 64)),
         n_epochs=int(hyper.get("n_epochs", 10)),
         gamma=hyper.get("gamma", 0.99),
+        gae_lambda=hyper.get("gae_lambda", 0.95),
         ent_coef=hyper.get("ent_coef", 0.0),
         clip_range=hyper.get("clip_range", 0.2),
+        vf_coef=hyper.get("vf_coef", 0.5),
+        max_grad_norm=hyper.get("max_grad_norm", 0.5),
+        policy_kwargs=policy_kwargs,
         seed=seed,
         device=device
     )
     
     # 创建回调
     episode_callback = EpisodeRecorderCallback()
+    eval_freq = max(1, int(timesteps // max(1, num_envs) / max(1, int(getattr(config, 'TRAIN_NUM_EVALS', 15)))))
+    evals_path = os.path.join(exp_path, 'evals.json')
+    periodic_eval_callback = PeriodicEvalCallback(
+        eval_env=eval_env,
+        eval_episodes=getattr(config, 'EVAL_EPISODES', 5),
+        eval_freq=eval_freq,
+        log_path=evals_path,
+        max_steps=getattr(config, 'MAX_EVAL_STEPS', 1600),
+        seed=getattr(config, 'TRAIN_EVAL_SEED', None),
+    )
     
     # 训练
     print(f"      🏃 开始训练 ({timesteps} steps)...")
-    model.learn(total_timesteps=timesteps, callback=episode_callback)
+    model.learn(total_timesteps=timesteps, callback=[episode_callback, periodic_eval_callback])
     print(f"      ✅ 训练完成")
     
     # 保存模型
@@ -246,9 +440,10 @@ def train_and_evaluate(
     print(f"\n   📊 评估模型...")
     eval_results = evaluate_model(
         model,
-        env,
+        eval_env,
         eval_episodes=getattr(config, 'EVAL_EPISODES', 5),
         max_steps=getattr(config, 'MAX_EVAL_STEPS', 1600),
+        seed=getattr(config, 'FINAL_EVAL_SEED', None),
         record_gif=record_gif,
         gif_path=os.path.join(exp_path, "eval.gif") if record_gif else None
     )
@@ -290,6 +485,7 @@ def train_and_evaluate(
     
     # 关闭环境
     env.close()
+    eval_env.close()
     
     # 保存结果
     result = {
@@ -302,6 +498,9 @@ def train_and_evaluate(
         "episode_lengths": eval_results['episode_lengths'],
         "eval_episodes": eval_results['eval_episodes'],
         "training_timesteps": timesteps,
+        "train_num_envs": num_envs,
+        "train_num_evals": getattr(config, 'TRAIN_NUM_EVALS', 15),
+        "evals_path": evals_path,
         "seed": seed,
         "env_id": env_unique_id,
     }
@@ -336,7 +535,7 @@ def train_and_evaluate(
     return result
 
 
-def evaluate_model(model, env, eval_episodes=5, max_steps=1600, record_gif=False, gif_path=None):
+def evaluate_model(model, env, eval_episodes=5, max_steps=1600, seed=None, record_gif=False, gif_path=None):
     """
     评估模型（收集奖励组件数据）
     
@@ -353,7 +552,10 @@ def evaluate_model(model, env, eval_episodes=5, max_steps=1600, record_gif=False
     frames = [] if record_gif else None
     
     for episode in range(eval_episodes):
-        obs, info = env.reset()
+        if seed is None:
+            obs, info = env.reset()
+        else:
+            obs, info = env.reset(seed=seed + episode)
         done = False
         ep_reward = 0
         ep_fitness = 0

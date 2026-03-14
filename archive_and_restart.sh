@@ -4,20 +4,42 @@
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 BACKUP_DIR="archives/run_$TIMESTAMP"
 
+has_archivable_experiments=false
+
+if [ -d "experiments_eureka" ]; then
+    while IFS= read -r entry; do
+        name=$(basename "$entry")
+        if [ "$name" != "__init__.py" ] && [ "$name" != "__pycache__" ]; then
+            has_archivable_experiments=true
+            break
+        fi
+    done < <(find experiments_eureka -mindepth 1 -maxdepth 1)
+fi
+
 echo "📦 正在将当前的实验记录归档至: $BACKUP_DIR"
 mkdir -p "$BACKUP_DIR"
 
 # 移动实验文件、模型预测 Prompt 记录、以及运行结果表格
-if [ -d "experiments_eureka/exp_001" ]; then
-    mv experiments_eureka/* "$BACKUP_DIR/" 2>/dev/null
-    mv debug_llm_prompts/* "$BACKUP_DIR/" 2>/dev/null
-    mv data_index/summary_eureka.csv "$BACKUP_DIR/" 2>/dev/null
-    
-    # 因为上面把夹子里的东西移走了，重新建一个空白的供后续写入
+if [ "$has_archivable_experiments" = true ]; then
+    find experiments_eureka -mindepth 1 -maxdepth 1 \
+        ! -name "__init__.py" \
+        ! -name "__pycache__" \
+        -exec mv {} "$BACKUP_DIR/" \; 2>/dev/null
+
+    if [ -d "debug_llm_prompts" ]; then
+        find debug_llm_prompts -mindepth 1 -maxdepth 1 -exec mv {} "$BACKUP_DIR/" \; 2>/dev/null
+    fi
+
+    if [ -d "data_index" ]; then
+        find data_index -mindepth 1 -maxdepth 1 -name "summary*.csv" -exec mv {} "$BACKUP_DIR/" \; 2>/dev/null
+    fi
+
+    mkdir -p experiments_eureka
+    touch experiments_eureka/__init__.py
     mkdir -p data_index
     mkdir -p debug_llm_prompts
-    
-    echo "✅ 归档完成！所有 AI 的上下文记忆均已清空。"
+
+    echo "✅ 归档完成！当前实验目录、LLM 调试记录和 summary CSV 已打包。"
 else
     echo "⚠️ 未检测到可归档的 exp_ 实验，可能是一个空白的工作区。"
 fi

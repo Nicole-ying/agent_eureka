@@ -1,0 +1,130 @@
+{
+  "action_history": [
+    {
+      "timestamp": 1773465516.4336543,
+      "iteration": 1,
+      "tool": "get_global_info",
+      "args": {},
+      "result": {
+        "success": true,
+        "output": {
+          "env_id": "BipedalWalkerHardcore-v3",
+          "total_experiments": 0,
+          "experiment_history": [],
+          "best_fitness": -Infinity,
+          "best_exp_folder": null,
+          "task_description": "# BipedalWalkerHardcore-v3 Research Brief\n\nDesign a training reward that generalizes to a held-out evaluator.\nThe evaluator formula is intentionally hidden. Use experimental evidence rather than trying to infer the exact scoring rule.\n\n## Observation Space – 24-dimensional vector\n\nThe observation is a 24D continuous vector that captures posture, velocities, joint states, and terrain sensing:\n\n### Hull state (indices 0–3)\n- **state[0]** hull angle (rad), range [-π, π]; 0 = level\n- **state[1]** hull angular velocity, range [-5.0, 5.0] (normalized)\n- **state[2]** horizontal velocity ⭐ key metric, range [-5.0, 5.0]; forward (right) speed, normalized\n- **state[3]** vertical velocity, range [-5.0, 5.0] (normalized)\n\n### First leg (right) – indices 4–8\n- **state[4]** right hip angle, range [-π, π]\n- **state[5]** right hip angular velocity, range [-5.0, 5.0]\n- **state[6]** right knee angle, range [-π, π]\n- **state[7]** right knee angular velocity, range [-5.0, 5.0]\n- **state[8]** right leg ground contact (0/1)\n\n### Second leg (left) – indices 9–13\n- **state[9]** left hip angle\n- **state[10]** left hip angular velocity\n- **state[11]** left knee angle\n- **state[12]** left knee angular velocity\n- **state[13]** left leg ground contact\n\n### Lidar – indices 14–23\n- **state[14–23]** ten lidar range fractions, each in [0.0, 1.0], sensing terrain ahead. In Hardcore, lidars are CRITICAL for detecting hurdles, pits, and stairs!\n\n## Action Space – 4D continuous actions\n\nEach action component is in [-1, 1], controlling motor torque of four joints:\n- **action[0]** right hip torque\n- **action[1]** right knee torque\n- **action[2]** left hip torque\n- **action[3]** left knee torque\n\n**Motor parameters:**\n- Max torque: 80 (MOTORS_TORQUE)\n\n# Held-out Evaluation Protocol\n- Target fitness threshold: 300.0\n- Evaluation episodes: 10\n- Max evaluation steps: 2000\n- Judge reward quality from observed training outcomes, not from evaluator internals.\n\n# Reward Design Tips\n- Hardcore environment requires stepping over pits and hurdles. A simple forward velocity reward is NOT enough because the agent will trip.\n- Lidar sensors (state[14-23]) will drop from 1.0 when obstacles/pits appear. You might need to reward high lifting of legs (e.g. knee/hip angles) when approaching objects.\n- Punishing hull angle heavily helps prevent tipping over on bumps.\n- Consider a strong penalty for falling or extreme angles to force careful walking.\n\n# Common Pitfalls\n- Using the exact same reward as normal BipedalWalker usually fails because the robot crashes into hurdles.\n- Relying solely on forward movement without posture/leg control will result in stumbling into pits.",
+          "env_code_info": "# environment interface summary\n\nHeld-out evaluator internals are intentionally omitted in research-strict mode.\n\n# step() excerpt\n\nself.legs.append(lower)\n            self.joints.append(self.world.CreateJoint(rjd))\n\n        self.drawlist = self.terrain + self.legs + [self.hull]\n\n        class LidarCallback(Box2D.b2.rayCastCallback):\n            def ReportFixture(self, fixture, point, normal, fraction):\n                if (fixture.filterData.categoryBits & 1) == 0:\n                    return -1\n                self.p2 = point\n                self.fraction = fraction\n                return fraction\n\n        self.lidar = [LidarCallback() for _ in range(10)]\n        if self.render_mode == \"human\":\n            self.render()\n        return self.step(np.array([0, 0, 0, 0]))[0], {}\n\n    def step(self, action: np.ndarray):\n        assert self.hull is not None\n\n        # self.hull.ApplyForceToCenter((0, 20), True) -- Uncomment this to receive a bit of stability help\n        control_speed = False  # Should be easier as well\n        if control_speed:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.clip(action[0], -1, 1))\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.clip(action[1], -1, 1))\n            self.joints[2].motorSpeed = float(SPEED_HIP * np.clip(action[2], -1, 1))\n            self.joints[3].motorSpeed = float(SPEED_KNEE * np.clip(action[3], -1, 1))\n        else:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.sign(action[0]))\n            self.joints[0].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[0]), 0, 1)\n            )\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.sign(action[1]))\n            self.joints[1].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[1]), 0, 1)\n            )\n\n# compute_reward call-site excerpt\n\nterminated = False\n        if self.game_over or pos[0] < 0:\n            terminated = True\n\n        if pos[0] > (TERRAIN_LENGTH - TERRAIN_GRASS) * TERRAIN_STEP:\n            terminated = True\n\n        reward, individual_reward = self.compute_reward(pos, action, state, terminated)\n\n\n        if self.render_mode == \"human\":\n            self.render()",
+          "target_fitness": 300.0,
+          "env_profile": {
+            "env_id": "BipedalWalkerHardcore-v3",
+            "observation_space_desc": "## Observation Space – 24-dimensional vector\n\nThe observation is a 24D continuous vector that captures posture, velocities, joint states, and terrain sensing:\n\n### Hull state (indices 0–3)\n- **state[0]** hull angle (rad), range [-π, π]; 0 = level\n- **state[1]** hull angular velocity, range [-5.0, 5.0] (normalized)\n- **state[2]** horizontal velocity ⭐ key metric, range [-5.0, 5.0]; forward (right) speed, normalized\n- **state[3]** vertical velocity, range [-5.0, 5.0] (normalized)\n\n### First leg (right) – indices 4–8\n- **state[4]** right hip angle, range [-π, π]\n- **state[5]** right hip angular velocity, range [-5.0, 5.0]\n- **state[6]** right knee angle, range [-π, π]\n- **state[7]** right knee angular velocity, range [-5.0, 5.0]\n- **state[8]** right leg ground contact (0/1)\n\n### Second leg (left) – indices 9–13\n- **state[9]** left hip angle\n- **state[10]** left hip angular velocity\n- **state[11]** left knee angle\n- **state[12]** left knee angular velocity\n- **state[13]** left leg ground contact\n\n### Lidar – indices 14–23\n- **state[14–23]** ten lidar range fractions, each in [0.0, 1.0], sensing terrain ahead. In Hardcore, lidars are CRITICAL for detecting hurdles, pits, and stairs!\n",
+            "action_space_desc": "## Action Space – 4D continuous actions\n\nEach action component is in [-1, 1], controlling motor torque of four joints:\n- **action[0]** right hip torque\n- **action[1]** right knee torque\n- **action[2]** left hip torque\n- **action[3]** left knee torque\n\n**Motor parameters:**\n- Max torque: 80 (MOTORS_TORQUE)\n",
+            "fitness_threshold": 300.0,
+            "success_criteria": "The agent must achieve an average fitness score >= 300.0 over 10 evaluation episodes.\nThis is the HARDCORE version. It includes ladders, stumps, and pitfalls. Navigating these requires lifting legs high and stepping over obstacles.\n",
+            "max_eval_steps": 2000,
+            "eval_episodes": 10,
+            "initial_timesteps": 2000000,
+            "num_envs": 16,
+            "num_evals": 15,
+            "eval_seed": 5,
+            "final_eval_seed": 10,
+            "ppo_hyperparams": {
+              "policy": "MlpPolicy",
+              "learning_rate": 0.00025,
+              "n_steps": 2048,
+              "batch_size": 64,
+              "n_epochs": 10,
+              "gamma": 0.99,
+              "gae_lambda": 0.95,
+              "clip_range": 0.2,
+              "ent_coef": 0.001,
+              "vf_coef": 0.5,
+              "max_grad_norm": 0.5,
+              "policy_kwargs": {
+                "net_arch": {
+                  "pi": [
+                    128,
+                    128
+                  ],
+                  "vf": [
+                    128,
+                    128
+                  ]
+                },
+                "activation_fn": "ReLU"
+              }
+            },
+            "reward_design_tips": "- Hardcore environment requires stepping over pits and hurdles. A simple forward velocity reward is NOT enough because the agent will trip.\n- Lidar sensors (state[14-23]) will drop from 1.0 when obstacles/pits appear. You might need to reward high lifting of legs (e.g. knee/hip angles) when approaching objects.\n- Punishing hull angle heavily helps prevent tipping over on bumps.\n- Consider a strong penalty for falling or extreme angles to force careful walking.\n",
+            "common_pitfalls": "- Using the exact same reward as normal BipedalWalker usually fails because the robot crashes into hurdles.\n- Relying solely on forward movement without posture/leg control will result in stumbling into pits.",
+            "success_patterns": null
+          }
+        },
+        "error": null,
+        "metadata": {
+          "tool_name": "get_global_info"
+        },
+        "execution_time": 0.0005950927734375
+      },
+      "reason": "Bootstrap perception: global_info missing or stale for current environment"
+    }
+  ],
+  "experiments": [],
+  "reflections": [],
+  "iteration_counter": 1,
+  "cached_context": {
+    "global_info": {
+      "env_id": "BipedalWalkerHardcore-v3",
+      "total_experiments": 0,
+      "experiment_history": [],
+      "best_fitness": -Infinity,
+      "best_exp_folder": null,
+      "task_description": "# BipedalWalkerHardcore-v3 Research Brief\n\nDesign a training reward that generalizes to a held-out evaluator.\nThe evaluator formula is intentionally hidden. Use experimental evidence rather than trying to infer the exact scoring rule.\n\n## Observation Space – 24-dimensional vector\n\nThe observation is a 24D continuous vector that captures posture, velocities, joint states, and terrain sensing:\n\n### Hull state (indices 0–3)\n- **state[0]** hull angle (rad), range [-π, π]; 0 = level\n- **state[1]** hull angular velocity, range [-5.0, 5.0] (normalized)\n- **state[2]** horizontal velocity ⭐ key metric, range [-5.0, 5.0]; forward (right) speed, normalized\n- **state[3]** vertical velocity, range [-5.0, 5.0] (normalized)\n\n### First leg (right) – indices 4–8\n- **state[4]** right hip angle, range [-π, π]\n- **state[5]** right hip angular velocity, range [-5.0, 5.0]\n- **state[6]** right knee angle, range [-π, π]\n- **state[7]** right knee angular velocity, range [-5.0, 5.0]\n- **state[8]** right leg ground contact (0/1)\n\n### Second leg (left) – indices 9–13\n- **state[9]** left hip angle\n- **state[10]** left hip angular velocity\n- **state[11]** left knee angle\n- **state[12]** left knee angular velocity\n- **state[13]** left leg ground contact\n\n### Lidar – indices 14–23\n- **state[14–23]** ten lidar range fractions, each in [0.0, 1.0], sensing terrain ahead. In Hardcore, lidars are CRITICAL for detecting hurdles, pits, and stairs!\n\n## Action Space – 4D continuous actions\n\nEach action component is in [-1, 1], controlling motor torque of four joints:\n- **action[0]** right hip torque\n- **action[1]** right knee torque\n- **action[2]** left hip torque\n- **action[3]** left knee torque\n\n**Motor parameters:**\n- Max torque: 80 (MOTORS_TORQUE)\n\n# Held-out Evaluation Protocol\n- Target fitness threshold: 300.0\n- Evaluation episodes: 10\n- Max evaluation steps: 2000\n- Judge reward quality from observed training outcomes, not from evaluator internals.\n\n# Reward Design Tips\n- Hardcore environment requires stepping over pits and hurdles. A simple forward velocity reward is NOT enough because the agent will trip.\n- Lidar sensors (state[14-23]) will drop from 1.0 when obstacles/pits appear. You might need to reward high lifting of legs (e.g. knee/hip angles) when approaching objects.\n- Punishing hull angle heavily helps prevent tipping over on bumps.\n- Consider a strong penalty for falling or extreme angles to force careful walking.\n\n# Common Pitfalls\n- Using the exact same reward as normal BipedalWalker usually fails because the robot crashes into hurdles.\n- Relying solely on forward movement without posture/leg control will result in stumbling into pits.",
+      "env_code_info": "# environment interface summary\n\nHeld-out evaluator internals are intentionally omitted in research-strict mode.\n\n# step() excerpt\n\nself.legs.append(lower)\n            self.joints.append(self.world.CreateJoint(rjd))\n\n        self.drawlist = self.terrain + self.legs + [self.hull]\n\n        class LidarCallback(Box2D.b2.rayCastCallback):\n            def ReportFixture(self, fixture, point, normal, fraction):\n                if (fixture.filterData.categoryBits & 1) == 0:\n                    return -1\n                self.p2 = point\n                self.fraction = fraction\n                return fraction\n\n        self.lidar = [LidarCallback() for _ in range(10)]\n        if self.render_mode == \"human\":\n            self.render()\n        return self.step(np.array([0, 0, 0, 0]))[0], {}\n\n    def step(self, action: np.ndarray):\n        assert self.hull is not None\n\n        # self.hull.ApplyForceToCenter((0, 20), True) -- Uncomment this to receive a bit of stability help\n        control_speed = False  # Should be easier as well\n        if control_speed:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.clip(action[0], -1, 1))\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.clip(action[1], -1, 1))\n            self.joints[2].motorSpeed = float(SPEED_HIP * np.clip(action[2], -1, 1))\n            self.joints[3].motorSpeed = float(SPEED_KNEE * np.clip(action[3], -1, 1))\n        else:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.sign(action[0]))\n            self.joints[0].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[0]), 0, 1)\n            )\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.sign(action[1]))\n            self.joints[1].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[1]), 0, 1)\n            )\n\n# compute_reward call-site excerpt\n\nterminated = False\n        if self.game_over or pos[0] < 0:\n            terminated = True\n\n        if pos[0] > (TERRAIN_LENGTH - TERRAIN_GRASS) * TERRAIN_STEP:\n            terminated = True\n\n        reward, individual_reward = self.compute_reward(pos, action, state, terminated)\n\n\n        if self.render_mode == \"human\":\n            self.render()",
+      "target_fitness": 300.0,
+      "env_profile": {
+        "env_id": "BipedalWalkerHardcore-v3",
+        "observation_space_desc": "## Observation Space – 24-dimensional vector\n\nThe observation is a 24D continuous vector that captures posture, velocities, joint states, and terrain sensing:\n\n### Hull state (indices 0–3)\n- **state[0]** hull angle (rad), range [-π, π]; 0 = level\n- **state[1]** hull angular velocity, range [-5.0, 5.0] (normalized)\n- **state[2]** horizontal velocity ⭐ key metric, range [-5.0, 5.0]; forward (right) speed, normalized\n- **state[3]** vertical velocity, range [-5.0, 5.0] (normalized)\n\n### First leg (right) – indices 4–8\n- **state[4]** right hip angle, range [-π, π]\n- **state[5]** right hip angular velocity, range [-5.0, 5.0]\n- **state[6]** right knee angle, range [-π, π]\n- **state[7]** right knee angular velocity, range [-5.0, 5.0]\n- **state[8]** right leg ground contact (0/1)\n\n### Second leg (left) – indices 9–13\n- **state[9]** left hip angle\n- **state[10]** left hip angular velocity\n- **state[11]** left knee angle\n- **state[12]** left knee angular velocity\n- **state[13]** left leg ground contact\n\n### Lidar – indices 14–23\n- **state[14–23]** ten lidar range fractions, each in [0.0, 1.0], sensing terrain ahead. In Hardcore, lidars are CRITICAL for detecting hurdles, pits, and stairs!\n",
+        "action_space_desc": "## Action Space – 4D continuous actions\n\nEach action component is in [-1, 1], controlling motor torque of four joints:\n- **action[0]** right hip torque\n- **action[1]** right knee torque\n- **action[2]** left hip torque\n- **action[3]** left knee torque\n\n**Motor parameters:**\n- Max torque: 80 (MOTORS_TORQUE)\n",
+        "fitness_threshold": 300.0,
+        "success_criteria": "The agent must achieve an average fitness score >= 300.0 over 10 evaluation episodes.\nThis is the HARDCORE version. It includes ladders, stumps, and pitfalls. Navigating these requires lifting legs high and stepping over obstacles.\n",
+        "max_eval_steps": 2000,
+        "eval_episodes": 10,
+        "initial_timesteps": 2000000,
+        "num_envs": 16,
+        "num_evals": 15,
+        "eval_seed": 5,
+        "final_eval_seed": 10,
+        "ppo_hyperparams": {
+          "policy": "MlpPolicy",
+          "learning_rate": 0.00025,
+          "n_steps": 2048,
+          "batch_size": 64,
+          "n_epochs": 10,
+          "gamma": 0.99,
+          "gae_lambda": 0.95,
+          "clip_range": 0.2,
+          "ent_coef": 0.001,
+          "vf_coef": 0.5,
+          "max_grad_norm": 0.5,
+          "policy_kwargs": {
+            "net_arch": {
+              "pi": [
+                128,
+                128
+              ],
+              "vf": [
+                128,
+                128
+              ]
+            },
+            "activation_fn": "ReLU"
+          }
+        },
+        "reward_design_tips": "- Hardcore environment requires stepping over pits and hurdles. A simple forward velocity reward is NOT enough because the agent will trip.\n- Lidar sensors (state[14-23]) will drop from 1.0 when obstacles/pits appear. You might need to reward high lifting of legs (e.g. knee/hip angles) when approaching objects.\n- Punishing hull angle heavily helps prevent tipping over on bumps.\n- Consider a strong penalty for falling or extreme angles to force careful walking.\n",
+        "common_pitfalls": "- Using the exact same reward as normal BipedalWalker usually fails because the robot crashes into hurdles.\n- Relying solely on forward movement without posture/leg control will result in stumbling into pits.",
+        "success_patterns": null
+      }
+    }
+  }
+}

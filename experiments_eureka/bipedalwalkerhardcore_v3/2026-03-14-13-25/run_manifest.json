@@ -1,0 +1,47 @@
+{
+  "run_id": "2026-03-14-13-25",
+  "started_at": "2026-03-14 13:25:28",
+  "env_id": "BipedalWalkerHardcore-v3",
+  "success_threshold": 300.0,
+  "max_iterations": 20,
+  "timesteps": 2000000,
+  "num_envs": 16,
+  "num_evals": 15,
+  "eval_seed": 5,
+  "final_eval_seed": 10,
+  "eval_episodes": 10,
+  "max_eval_steps": 2000,
+  "ppo_hyperparams": {
+    "policy": "MlpPolicy",
+    "learning_rate": 0.00025,
+    "n_steps": 2048,
+    "batch_size": 64,
+    "n_epochs": 10,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "ent_coef": 0.001,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "policy_kwargs": {
+      "net_arch": {
+        "pi": [
+          128,
+          128
+        ],
+        "vf": [
+          128,
+          128
+        ]
+      },
+      "activation_fn": "ReLU"
+    }
+  },
+  "search_protocol": {
+    "mode": "research_strict",
+    "use_only_current_run_history": true,
+    "stop_patience": 4,
+    "stop_min_delta": 5.0,
+    "stop_min_experiments": 6
+  }
+}

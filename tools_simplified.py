@@ -18,8 +18,138 @@ from pathlib import Path
 
 import config
 from core.base_tool import BaseTool
+from env_config_loader import get_env_config
+from env_template_registry import resolve_env_template_path
 from utils.file_utils import list_experiments, create_experiment_folder, save_file, update_summary
-from llm_utils import query_llm
+from llm_utils import query_llm, safe_parse_json
+
+
+def _resolve_env_template_path(env_id: str) -> Path:
+    try:
+        return resolve_env_template_path(env_id, Path(__file__).resolve().parent)
+    except Exception:
+        return Path()
+
+
+def _extract_code_excerpt(source: str, keyword: str, radius: int = 18) -> str:
+    if not source:
+        return ""
+
+    lines = source.splitlines()
+    hit_index = None
+    for index, line in enumerate(lines):
+        if keyword in line:
+            hit_index = index
+            break
+
+    if hit_index is None:
+        return "\n".join(lines[: min(len(lines), radius * 2)]).strip()
+
+    start = max(0, hit_index - radius)
+    end = min(len(lines), hit_index + radius + 1)
+    return "\n".join(lines[start:end]).strip()
+
+
+def _build_task_description(env_id: str) -> str:
+    env_config = get_env_config(env_id)
+
+    sections = [
+        f"# {env_config.env_id} Research Brief",
+        "",
+        "Design a training reward that generalizes to a held-out evaluator.",
+        "The evaluator formula is intentionally hidden. Use experimental evidence rather than trying to infer the exact scoring rule.",
+        "",
+        env_config.observation_space_desc.strip(),
+        "",
+        env_config.action_space_desc.strip(),
+        "",
+        "# Held-out Evaluation Protocol",
+        f"- Target fitness threshold: {env_config.fitness_threshold}",
+        f"- Evaluation episodes: {env_config.eval_episodes}",
+        f"- Max evaluation steps: {env_config.max_eval_steps}",
+        "- Judge reward quality from observed training outcomes, not from evaluator internals.",
+    ]
+
+    if env_config.reward_design_tips:
+        sections.extend(["", "# Reward Design Tips", env_config.reward_design_tips.strip()])
+
+    if env_config.common_pitfalls:
+        sections.extend(["", "# Common Pitfalls", env_config.common_pitfalls.strip()])
+
+    return "\n".join(section for section in sections if section is not None).strip()
+
+
+def _build_env_code_info(env_id: str) -> str:
+    template_path = _resolve_env_template_path(env_id)
+    if template_path and template_path.exists():
+        source = template_path.read_text(encoding="utf-8")
+        step_excerpt = _extract_code_excerpt(source, "def step", radius=18)
+        reward_call_excerpt = _extract_code_excerpt(source, "compute_reward(", radius=8)
+
+        def _strip_hidden_evaluator_lines(block: str) -> str:
+            if not block:
+                return ""
+            filtered = []
+            for line in block.splitlines():
+                lower = line.lower()
+                if "compute_fitness_score" in lower or "fitness_score" in lower:
+                    continue
+                filtered.append(line)
+            return "\n".join(filtered).strip()
+
+        step_excerpt = _strip_hidden_evaluator_lines(step_excerpt)
+        reward_call_excerpt = _strip_hidden_evaluator_lines(reward_call_excerpt)
+
+        sections = []
+        sections.append("# environment interface summary")
+        sections.append("Held-out evaluator internals are intentionally omitted in research-strict mode.")
+        if step_excerpt:
+            sections.append("# step() excerpt")
+            sections.append(step_excerpt)
+        if reward_call_excerpt:
+            sections.append("# compute_reward call-site excerpt")
+            sections.append(reward_call_excerpt)
+        return "\n\n".join(sections).strip()
+
+    return (
+        "No environment template source file is registered for the current env_id. "
+        "Use env_configs data as the primary source of environment semantics."
+    )
+
+
+def _detect_reward_misalignment(result: Dict[str, Any]) -> Dict[str, Any]:
+    avg_reward = float(result.get("avg_reward", 0.0))
+    avg_fitness = float(result.get("avg_fitness", 0.0))
+    best_episode_length = result.get("best_episode_length")
+    reward_components = result.get("reward_components") or {}
+    max_eval_steps = getattr(config, "MAX_EVAL_STEPS", None)
+
+    signals = []
+
+    if avg_reward > 1000 and avg_fitness < 0:
+        signals.append("avg_reward is very high while avg_fitness is still negative")
+
+    if max_eval_steps and best_episode_length is not None and best_episode_length >= max_eval_steps and avg_fitness < 0:
+        signals.append("some episodes survive to max_eval_steps but fitness remains negative")
+
+    forward_mean = reward_components.get("forward", {}).get("mean")
+    if isinstance(forward_mean, (int, float)):
+        dominant_components = []
+        for name, stats in reward_components.items():
+            if name == "forward":
+                continue
+            mean_value = stats.get("mean") if isinstance(stats, dict) else None
+            if isinstance(mean_value, (int, float)) and abs(mean_value) > max(50.0, 2.5 * abs(forward_mean)):
+                dominant_components.append(name)
+        if dominant_components and avg_fitness < 0:
+            signals.append(
+                "non-forward components dominate reward scale: " + ", ".join(dominant_components[:4])
+            )
+
+    return {
+        "reward_hacking_risk": bool(signals),
+        "signals": signals,
+    }
 
 
 # ============================================================================
@@ -80,6 +210,7 @@ class TrainModelTool(BaseTool):
             seed=config.RANDOM_SEED,
             record_gif=config.RECORD_GIF,
             device=getattr(config, "TRAIN_DEVICE", "auto"),
+            ppo_hyperparams=getattr(config, "PPO_HYPERPARAMS", {}),
         )
         
         avg_reward = result['avg_reward']
@@ -90,6 +221,7 @@ class TrainModelTool(BaseTool):
         worst_episode_length = result.get('worst_episode_length', None)
         best_episode_length = result.get('best_episode_length', None)
         eval_episodes = result.get('eval_episodes', getattr(config, 'EVAL_EPISODES', 5))
+        diagnostics = _detect_reward_misalignment(result)
         
         print(f"   ✅ 完成")
         print(f"      Avg Reward: {avg_reward:.2f}")
@@ -100,6 +232,10 @@ class TrainModelTool(BaseTool):
             )
         if worst_episode_length is not None and best_episode_length is not None:
             print(f"      EpLen worst/best: {worst_episode_length}/{best_episode_length}")
+        if diagnostics['reward_hacking_risk']:
+            print("      ⚠️  Reward/Fitness mismatch signals detected:")
+            for signal in diagnostics['signals']:
+                print(f"         - {signal}")
         
         # 更新摘要
         update_summary(config.SUMMARY_CSV, {
@@ -123,6 +259,19 @@ class TrainModelTool(BaseTool):
             "exp_folder": exp_folder,
             "avg_reward": avg_reward,
             "avg_fitness": avg_fitness,
+            "std_reward": result.get("std_reward"),
+            "std_fitness": std_fitness,
+            "min_reward": result.get("min_reward"),
+            "max_reward": result.get("max_reward"),
+            "min_fitness": min_fitness,
+            "max_fitness": max_fitness,
+            "worst_episode_length": worst_episode_length,
+            "best_episode_length": best_episode_length,
+            "eval_episodes": eval_episodes,
+            "training_timesteps": config.INITIAL_TIMESTEPS,
+            "seed": config.RANDOM_SEED,
+            "reward_components": result.get("reward_components", {}),
+            "diagnostics": diagnostics,
             "status": "success"
         }
     
@@ -195,28 +344,25 @@ class AnalyzeResultTool(BaseTool):
         
         print(f"   🤔 正在调用LLM分析实验结果...")
         
-        # 调用LLM
         llm_response = query_llm(analysis_prompt)
-
-        # 生成结构化摘要（用于人类快速阅读 & 后续 prompt 注入）
-        llm_summary = ""
-        try:
-            from agentic_llm_simplified import _summarize_llm_analysis
-
-            llm_summary = _summarize_llm_analysis(llm_response, max_each=4)
-        except Exception:
-            llm_summary = ""
+        structured_analysis = self._normalize_analysis_response(llm_response)
+        llm_summary = self._build_analysis_summary(structured_analysis)
         
         # 保存分析结果
         analysis = {
             "exp_folder": exp_folder,
-            "llm_analysis": llm_response,
+            "analysis_method": "evidence-hypothesis-action",
+            "llm_analysis": structured_analysis,
+            "llm_analysis_raw": llm_response,
             "llm_analysis_summary": llm_summary,
+            "reflection_summary": llm_summary,
             "metrics": {
                 "avg_fitness": result.get("avg_fitness", 0),
                 "avg_reward": result.get("avg_reward", 0),
-                "avg_episode_length": self._avg(result.get("episode_lengths", []))
-            }
+                "avg_episode_length": self._avg(result.get("episode_lengths", [])),
+                "diagnostics": result.get("diagnostics", {}),
+                "reward_components": result.get("reward_components", {}),
+            },
         }
         
         analysis_path = os.path.join(config.EXPERIMENT_ROOT, exp_folder, "llm_analysis.json")
@@ -233,56 +379,132 @@ class AnalyzeResultTool(BaseTool):
         reward = result.get("avg_reward", 0)
         ep_lengths = result.get("episode_lengths", [])
         avg_ep_len = self._avg(ep_lengths) if ep_lengths else 0
+        reward_components = result.get("reward_components", {})
+        diagnostics = result.get("diagnostics", {})
         
-        prompt = f"""你是一个强化学习专家。请分析以下实验结果，并给出详细的诊断和改进建议。
+        prompt = f"""你是一个强化学习研究助手。请在不接触 evaluator 公式的前提下，对这次实验做结构化反思。
 
-**实验信息：**
-- 实验编号：{exp_folder}
-- 环境：{config.ENV_ID}
+请只基于以下证据：训练结果、episode 长度、reward components 统计、当前 reward 代码。
+不要猜测 hidden fitness evaluator 的具体实现，不要建议“模仿官方答案”。
 
-**性能指标：**
-- Avg Fitness Score: {fitness:.2f}  (目标：>= 300)
-- Avg Reward: {reward:.2f}
-- Avg Episode Length: {avg_ep_len:.1f} / {config.MAX_EVAL_STEPS}
-- Episode Lengths: {ep_lengths}
+实验编号: {exp_folder}
+环境: {config.ENV_ID}
+目标 fitness: >= {config.SUCCESS_FITNESS_THRESHOLD}
+avg_fitness: {fitness:.2f}
+avg_reward: {reward:.2f}
+avg_episode_length: {avg_ep_len:.1f} / {config.MAX_EVAL_STEPS}
+episode_lengths: {ep_lengths}
+reward_components: {json.dumps(reward_components, ensure_ascii=False)}
+diagnostics: {json.dumps(diagnostics, ensure_ascii=False)}
 
-**奖励函数代码：**
+当前奖励函数代码:
 ```python
 {reward_code}
 ```
 
-**重要说明：**
-- **Fitness Score** 是评判标准（evaluation metric），用于衡量训练效果的好坏
-  - 计算方式：基于前进距离、生存时间等因素的综合评分
-  - 目标：>= 300 视为成功
-- **Reward** 是你设计的奖励函数在训练过程中产生的奖励值
-- **你的任务**：分析为什么当前的奖励函数设计导致 Fitness Score 低/高，以及如何改进
+请输出 JSON ONLY，结构严格如下：
+{{
+  "evidence": [
+    "直接由当前指标或代码支持的观察"
+  ],
+  "hypotheses": [
+    "对失败机制的可检验假设"
+  ],
+  "action_plan": [
+    {{
+      "change": "下一轮只做的一个局部改动",
+      "rationale": "为什么这个改动针对上面的证据/假设",
+      "expected_signal": "如果假设正确，下一轮哪个指标应该如何变化"
+    }}
+  ],
+  "guardrails": [
+    "下一轮明确不要做的事"
+  ],
+  "confidence": "low|medium|high"
+}}
 
-**请聚焦分析：**
-1. **根本原因**：为什么这个实验的 Fitness Score 是 {fitness:.2f}？
-   - 奖励函数的哪些组件设计得好/不好？
-   - 权重设置是否合理？
-   - 是否缺少关键组件？
-
-2. **具体问题**：指出奖励函数代码中的问题
-   - 逻辑错误（如条件判断错误）
-   - 权重不合理（过大/过小）
-   - 组件冲突（多个组件相互抵消）
-   - 缺失激励（应该奖励但没奖励的行为）
-
-3. **改进建议**：给出 3-5 条可直接执行的改进方案
-   - 具体到代码层面（如"将 w_energy 从 0.01 降到 0.001"）
-   - 聚焦于改进你自己设计的奖励函数，而不是模仿其他设计
-   - 优先考虑简单有效的改进
-
-**禁止事项**：
-- ❌ 不要提及或对比任何"官方奖励函数"
-- ❌ 不要建议完全改用某种"标准奖励"
-- ✅ 专注于诊断和改进当前的奖励函数设计
-
-请用简洁的中文回答，直接指出问题和解决方案。"""
+约束：
+- evidence 必须是可观察证据，不能假装知道 hidden evaluator。
+- hypotheses 必须和 evidence 对应，不能空泛。
+- action_plan 最多 3 条，并且必须是最小改动，不允许整段重写。
+- guardrails 要防止 reward hacking、重复失败模式、尺度爆炸。
+- 不要输出 markdown，不要输出额外解释。"""
 
         return prompt
+
+    def _normalize_analysis_response(self, llm_response: str) -> Dict[str, Any]:
+        parsed = safe_parse_json(llm_response)
+        if not isinstance(parsed, dict):
+            parsed = {}
+
+        def _as_str_list(value):
+            if isinstance(value, list):
+                return [str(item).strip() for item in value if str(item).strip()]
+            if isinstance(value, str) and value.strip():
+                return [value.strip()]
+            return []
+
+        raw_actions = parsed.get("action_plan")
+        action_plan = []
+        if isinstance(raw_actions, list):
+            for item in raw_actions[:3]:
+                if isinstance(item, dict):
+                    change = str(item.get("change", "")).strip()
+                    rationale = str(item.get("rationale", "")).strip()
+                    expected_signal = str(item.get("expected_signal", "")).strip()
+                    if change:
+                        action_plan.append(
+                            {
+                                "change": change,
+                                "rationale": rationale,
+                                "expected_signal": expected_signal,
+                            }
+                        )
+                elif isinstance(item, str) and item.strip():
+                    action_plan.append({"change": item.strip(), "rationale": "", "expected_signal": ""})
+
+        confidence = str(parsed.get("confidence", "low")).strip().lower()
+        if confidence not in {"low", "medium", "high"}:
+            confidence = "low"
+
+        return {
+            "evidence": _as_str_list(parsed.get("evidence"))[:4],
+            "hypotheses": _as_str_list(parsed.get("hypotheses"))[:4],
+            "action_plan": action_plan[:3],
+            "guardrails": _as_str_list(parsed.get("guardrails"))[:4],
+            "confidence": confidence,
+        }
+
+    def _build_analysis_summary(self, analysis: Dict[str, Any]) -> str:
+        lines = []
+        evidence = analysis.get("evidence") or []
+        hypotheses = analysis.get("hypotheses") or []
+        action_plan = analysis.get("action_plan") or []
+        guardrails = analysis.get("guardrails") or []
+
+        if evidence:
+            lines.append("Evidence:")
+            lines.extend([f"- {item}" for item in evidence[:3]])
+        if hypotheses:
+            lines.append("Hypotheses:")
+            lines.extend([f"- {item}" for item in hypotheses[:3]])
+        if action_plan:
+            lines.append("Action Plan:")
+            for item in action_plan[:2]:
+                change = item.get("change", "")
+                rationale = item.get("rationale", "")
+                expected = item.get("expected_signal", "")
+                parts = [change]
+                if rationale:
+                    parts.append(f"理由: {rationale}")
+                if expected:
+                    parts.append(f"预期信号: {expected}")
+                lines.append(f"- {' | '.join(parts)}")
+        if guardrails:
+            lines.append("Guardrails:")
+            lines.extend([f"- {item}" for item in guardrails[:3]])
+        lines.append(f"Confidence: {analysis.get('confidence', 'low')}")
+        return "\n".join(lines).strip()
     
     def _avg(self, values):
         if not values:
@@ -298,7 +520,7 @@ class GetBestExperimentsTool(BaseTool):
     """
     获取历史最佳实验
     
-    返回fitness score最高的N个实验，帮助LLM从成功案例中学习
+    返回 fitness score 最高的N个实验，作为搜索历史的显式参考
     """
     
     def __init__(self):
@@ -333,7 +555,8 @@ class GetBestExperimentsTool(BaseTool):
                 exp_data.append({
                     "exp_folder": exp,
                     "avg_fitness": result.get("avg_fitness", float('-inf')),
-                    "avg_reward": result.get("avg_reward", 0)
+                    "avg_reward": result.get("avg_reward", 0),
+                    "diagnostics": _detect_reward_misalignment(result),
                 })
         
         # 按fitness排序
@@ -352,6 +575,11 @@ class GetBestExperimentsTool(BaseTool):
             if os.path.exists(code_path):
                 with open(code_path, "r") as f:
                     item["reward_code"] = f.read()
+            analysis_path = os.path.join(config.EXPERIMENT_ROOT, item["exp_folder"], "llm_analysis.json")
+            if os.path.exists(analysis_path):
+                with open(analysis_path, "r", encoding="utf-8") as f:
+                    analysis = json.load(f)
+                item["analysis_summary"] = analysis.get("llm_analysis_summary", "")
         
         return {
             "best_experiments": best,
@@ -368,10 +596,10 @@ class GetGlobalInfoTool(BaseTool):
     """
     获取全局信息
     
-    提供：
+    提供研究严格模式下允许暴露的上下文：
     - 所有实验的迭代历史
     - 任务描述
-    - 环境代码（step函数）
+    - 环境接口摘要（不含 evaluator 公式）
     - 当前进度
     """
     
@@ -386,6 +614,8 @@ class GetGlobalInfoTool(BaseTool):
         )
     
     def _execute(self, **kwargs) -> Dict[str, Any]:
+        env_config = get_env_config(config.ENV_ID)
+
         # 读取实验历史
         experiments = list_experiments(config.EXPERIMENT_ROOT)
         
@@ -403,61 +633,34 @@ class GetGlobalInfoTool(BaseTool):
                 history.append({
                     "exp_folder": exp,
                     "avg_fitness": fitness,
-                    "avg_reward": result.get("avg_reward", 0)
+                    "avg_reward": result.get("avg_reward", 0),
+                    "diagnostics": _detect_reward_misalignment(result),
                 })
                 
                 if fitness > best_fitness:
                     best_fitness = fitness
                     best_exp = exp
         
-        # 读取任务描述（如果存在）
-        task_desc_path = Path(__file__).parent / "prompts" / "task_description.txt"
-        task_description = ""
-        if task_desc_path.exists():
-            task_description = task_desc_path.read_text(encoding="utf-8")
-        
-        # 读取环境代码
-        env_code_info = self._get_env_code_info()
+        task_description = _build_task_description(config.ENV_ID)
+        env_code_info = self._get_env_code_info(config.ENV_ID)
+
+        history.sort(key=lambda item: item["avg_fitness"], reverse=True)
         
         return {
+            "env_id": env_config.env_id,
             "total_experiments": len(experiments),
             "experiment_history": history,
             "best_fitness": best_fitness,
             "best_exp_folder": best_exp,
             "task_description": task_description,
             "env_code_info": env_code_info,
-            "target_fitness": config.SUCCESS_FITNESS_THRESHOLD
+            "target_fitness": config.SUCCESS_FITNESS_THRESHOLD,
+            "env_profile": env_config.to_dict(),
         }
     
-    def _get_env_code_info(self) -> str:
+    def _get_env_code_info(self, env_id: str) -> str:
         """获取环境代码信息（step函数等）"""
-        # 读取环境代码文件
-        env_code_path = Path(__file__).parent / "prompts" / "env_code.txt"
-        if env_code_path.exists():
-            return env_code_path.read_text(encoding="utf-8")
-        
-        # 如果文件不存在，返回简要说明
-        return """
-BipedalWalker-v3 环境关键信息：
-
-**State Space (24维观测向量):**
-- state[0]: hull angle
-- state[1]: hull angular velocity  
-- state[2]: x velocity (forward) - 关键指标
-- state[3]: y velocity (vertical)
-- state[4-13]: joint angles and velocities
-- state[14-23]: leg contact sensors
-
-**Action Space:**
-- 4个连续动作，控制髋关节和膝关节的力矩
-
-**官方Fitness函数（标准评估）:**
-- 每一步：+forward_distance - 每帧消耗的能量
-- 成功标准：fitness >= 300
-
-**关键任务：**
-让机器人向前行走，保持平衡，避免摔倒
-"""
+        return _build_env_code_info(env_id)
 
 
 # ============================================================================

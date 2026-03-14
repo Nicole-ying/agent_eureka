@@ -25,6 +25,11 @@ class EnvironmentConfig:
     max_eval_steps: int = 1600
     eval_episodes: int = 5
     initial_timesteps: int = 500000
+    num_envs: int = 1
+    num_evals: int = 15
+    eval_seed: Optional[int] = 5
+    final_eval_seed: Optional[int] = 10
+    ppo_hyperparams: Dict[str, Any] = field(default_factory=dict)
     
     # 自定义提示段（可选）
     reward_design_tips: Optional[str] = None
@@ -54,6 +59,11 @@ class EnvironmentConfig:
             'max_eval_steps': self.max_eval_steps,
             'eval_episodes': self.eval_episodes,
             'initial_timesteps': self.initial_timesteps,
+            'num_envs': self.num_envs,
+            'num_evals': self.num_evals,
+            'eval_seed': self.eval_seed,
+            'final_eval_seed': self.final_eval_seed,
+            'ppo_hyperparams': self.ppo_hyperparams,
             'reward_design_tips': self.reward_design_tips,
             'common_pitfalls': self.common_pitfalls,
             'success_patterns': self.success_patterns,

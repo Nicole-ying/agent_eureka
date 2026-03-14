@@ -64,6 +64,32 @@ def ensure_dirs():
                     writer.writerow(upgraded)
 
 
+def create_search_run(env_root, run_id=None):
+    """为一次独立搜索创建运行目录，按启动时间分组，接近 stable-eureka。"""
+    os.makedirs(env_root, exist_ok=True)
+
+    if not run_id:
+        run_id = time.strftime("%Y-%m-%d-%H-%M")
+
+    run_root = os.path.join(env_root, run_id)
+
+    if os.path.exists(run_root):
+        suffix = time.strftime("%S")
+        run_id = f"{run_id}-{suffix}"
+        run_root = os.path.join(env_root, run_id)
+
+    os.makedirs(run_root, exist_ok=True)
+    return run_id, run_root
+
+
+def write_run_manifest(run_root, manifest):
+    """写入本次搜索的运行元信息。"""
+    path = os.path.join(run_root, "run_manifest.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2, ensure_ascii=False)
+    return path
+
+
 def list_experiments(root):
     """
     列出所有实验文件夹

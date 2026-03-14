@@ -1,0 +1,166 @@
+{
+  "action_history": [
+    {
+      "timestamp": 1772983345.4174502,
+      "iteration": 1,
+      "tool": "get_global_info",
+      "args": {},
+      "result": {
+        "success": true,
+        "output": {
+          "total_experiments": 0,
+          "experiment_history": [],
+          "best_fitness": -Infinity,
+          "best_exp_folder": null,
+          "task_description": "# BipedalWalker-v3 Environment - Complete Task Description\n\n## Environment Overview\n\nBipedalWalker-v3 is a classic reinforcement learning environment. The goal is to train a biped robot to walk forward.\n\n**Environment variants:**\n- **Normal:** mildly uneven terrain\n- **Hardcore:** ladders, stumps, pits, and other obstacles\n\n**Success criteria:**\n- Normal: score ≥ 300 within 1600 steps\n- Hardcore: score ≥ 300 within 2000 steps\n\n**This project uses:** Normal (BipedalWalker-v3)\n\n---\n\n## Observation Space – 24-dimensional vector\n\nThe observation is a 24D continuous vector that captures posture, velocities, joint states, and terrain sensing:\n\n### Hull state (indices 0–3)\n- **state[0]** hull angle (rad), range [-π, π]; 0 = level\n- **state[1]** hull angular velocity, range [-5.0, 5.0] (normalized)\n- **state[2]** horizontal velocity ⭐ key metric, range [-5.0, 5.0]; forward (right) speed, normalized\n- **state[3]** vertical velocity, range [-5.0, 5.0] (normalized)\n\n### First leg (right) – indices 4–8\n- **state[4]** right hip angle, range [-π, π]\n- **state[5]** right hip angular velocity, range [-5.0, 5.0]\n- **state[6]** right knee angle, range [-π, π]\n- **state[7]** right knee angular velocity, range [-5.0, 5.0]\n- **state[8]** right leg ground contact (0/1)\n\n### Second leg (left) – indices 9–13\n- **state[9]** left hip angle\n- **state[10]** left hip angular velocity\n- **state[11]** left knee angle\n- **state[12]** left knee angular velocity\n- **state[13]** left leg ground contact\n\n### Lidar – indices 14–23\n- **state[14–23]** ten lidar range fractions, each in [0.0, 1.0], sensing terrain ahead\n\n---\n\n## Action Space – 4D continuous actions\n\nEach action component is in [-1, 1], controlling motor torque of four joints:\n- **action[0]** right hip torque\n- **action[1]** right knee torque\n- **action[2]** left hip torque\n- **action[3]** left knee torque\n\n**Motor parameters:**\n- Max torque: 80 (MOTORS_TORQUE)\n- Hip speed: 4 (SPEED_HIP)\n- Knee speed: 6 (SPEED_KNEE)",
+          "env_code_info": "    def step(self, action: np.ndarray):\n        assert self.hull is not None\n\n        # self.hull.ApplyForceToCenter((0, 20), True) -- Uncomment this to receive a bit of stability help\n        control_speed = False  # Should be easier as well\n        if control_speed:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.clip(action[0], -1, 1))\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.clip(action[1], -1, 1))\n            self.joints[2].motorSpeed = float(SPEED_HIP * np.clip(action[2], -1, 1))\n            self.joints[3].motorSpeed = float(SPEED_KNEE * np.clip(action[3], -1, 1))\n        else:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.sign(action[0]))\n            self.joints[0].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[0]), 0, 1)\n            )\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.sign(action[1]))\n            self.joints[1].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[1]), 0, 1)\n            )\n            self.joints[2].motorSpeed = float(SPEED_HIP * np.sign(action[2]))\n            self.joints[2].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[2]), 0, 1)\n            )\n            self.joints[3].motorSpeed = float(SPEED_KNEE * np.sign(action[3]))\n            self.joints[3].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[3]), 0, 1)\n            )\n\n        self.world.Step(1.0 / FPS, 6 * 30, 2 * 30)\n\n        pos = self.hull.position\n        vel = self.hull.linearVelocity\n\n        for i in range(10):\n            self.lidar[i].fraction = 1.0\n            self.lidar[i].p1 = pos\n            self.lidar[i].p2 = (\n                pos[0] + math.sin(1.5 * i / 10.0) * LIDAR_RANGE,\n                pos[1] - math.cos(1.5 * i / 10.0) * LIDAR_RANGE,\n            )\n            self.world.RayCast(self.lidar[i], self.lidar[i].p1, self.lidar[i].p2)\n\n        state = [\n            self.hull.angle,  # Normal angles up to 0.5 here, but sure more is possible.\n            2.0 * self.hull.angularVelocity / FPS,\n            0.3 * vel.x * (VIEWPORT_W / SCALE) / FPS,  # Normalized to get -1..1 range\n            0.3 * vel.y * (VIEWPORT_H / SCALE) / FPS,\n            self.joints[0].angle,\n            # This will give 1.1 on high up, but it's still OK (and there should be spikes on hiting the ground, that's normal too)\n            self.joints[0].speed / SPEED_HIP,\n            self.joints[1].angle + 1.0,\n            self.joints[1].speed / SPEED_KNEE,\n            1.0 if self.legs[1].ground_contact else 0.0,\n            self.joints[2].angle,\n            self.joints[2].speed / SPEED_HIP,\n            self.joints[3].angle + 1.0,\n            self.joints[3].speed / SPEED_KNEE,\n            1.0 if self.legs[3].ground_contact else 0.0,\n        ]\n        state += [l.fraction for l in self.lidar]\n        assert len(state) == 24\n\n        self.scroll = pos.x - VIEWPORT_W / SCALE / 5\n\n        terminated = False\n        if self.game_over or pos[0] < 0:\n            terminated = True\n\n        if pos[0] > (TERRAIN_LENGTH - TERRAIN_GRASS) * TERRAIN_STEP:\n            terminated = True\n\n        # Your compute_reward function will be called here\n        reward, individual_reward = self.compute_reward(pos, action, state, terminated)\n\n        if self.render_mode == \"human\":\n            self.render()\n\n        return np.array(state, dtype=np.float32), reward, terminated, False, individual_reward\n",
+          "target_fitness": 300.0
+        },
+        "error": null,
+        "metadata": {
+          "tool_name": "get_global_info"
+        },
+        "execution_time": 0.00016164779663085938
+      },
+      "reason": "Bootstrap perception: global_info not cached"
+    },
+    {
+      "timestamp": 1772986537.7823505,
+      "iteration": 2,
+      "tool": "train_model",
+      "args": {
+        "compute_reward": "def compute_reward(self, pos, action, state, terminated):\n    # Components\n    # 1. Forward progress reward (state[2] is normalized horizontal velocity)\n    forward_reward = state[2]  # value in [-5,5]\n\n    # 2. Energy penalty: sum of absolute action torques (scaled to [0,1])\n    energy_penalty = 0.1 * sum(abs(a) for a in action)  # 0.1 weight\n\n    # 3. Stability penalty: deviation from upright hull angle (state[0])\n    hull_angle = state[0]\n    stability_penalty = 0.5 * abs(hull_angle)  # 0.5 weight\n\n    # 4. Ground contact bonus: encourage legs on ground (state[8], state[13])\n    ground_bonus = 0.05 * (state[8] + state[13])\n\n    # Combine\n    total_reward = forward_reward - energy_penalty - stability_penalty + ground_bonus\n\n    # Components dict for analysis\n    components_dict = {\n        'forward': forward_reward,\n        'energy': -energy_penalty,\n        'stability': -stability_penalty,\n        'ground': ground_bonus\n    }\n    return total_reward, components_dict\n"
+      },
+      "result": {
+        "success": true,
+        "output": {
+          "exp_folder": "exp_001",
+          "avg_reward": 277.92592252405007,
+          "avg_fitness": 173.82361675332018,
+          "status": "success"
+        },
+        "error": null,
+        "metadata": {
+          "tool_name": "train_model"
+        },
+        "execution_time": 3187.6351161003113
+      },
+      "reason": "Start with a simple 4-component reward to encourage forward motion, penalize energy use and instability, and reward leg-ground contact."
+    },
+    {
+      "timestamp": 1772986547.6938748,
+      "iteration": 3,
+      "tool": "get_global_info",
+      "args": {},
+      "result": {
+        "success": true,
+        "output": {
+          "total_experiments": 1,
+          "experiment_history": [
+            {
+              "exp_folder": "exp_001",
+              "avg_fitness": 173.82361675332018,
+              "avg_reward": 277.92592252405007
+            }
+          ],
+          "best_fitness": 173.82361675332018,
+          "best_exp_folder": "exp_001",
+          "task_description": "# BipedalWalker-v3 Environment - Complete Task Description\n\n## Environment Overview\n\nBipedalWalker-v3 is a classic reinforcement learning environment. The goal is to train a biped robot to walk forward.\n\n**Environment variants:**\n- **Normal:** mildly uneven terrain\n- **Hardcore:** ladders, stumps, pits, and other obstacles\n\n**Success criteria:**\n- Normal: score ≥ 300 within 1600 steps\n- Hardcore: score ≥ 300 within 2000 steps\n\n**This project uses:** Normal (BipedalWalker-v3)\n\n---\n\n## Observation Space – 24-dimensional vector\n\nThe observation is a 24D continuous vector that captures posture, velocities, joint states, and terrain sensing:\n\n### Hull state (indices 0–3)\n- **state[0]** hull angle (rad), range [-π, π]; 0 = level\n- **state[1]** hull angular velocity, range [-5.0, 5.0] (normalized)\n- **state[2]** horizontal velocity ⭐ key metric, range [-5.0, 5.0]; forward (right) speed, normalized\n- **state[3]** vertical velocity, range [-5.0, 5.0] (normalized)\n\n### First leg (right) – indices 4–8\n- **state[4]** right hip angle, range [-π, π]\n- **state[5]** right hip angular velocity, range [-5.0, 5.0]\n- **state[6]** right knee angle, range [-π, π]\n- **state[7]** right knee angular velocity, range [-5.0, 5.0]\n- **state[8]** right leg ground contact (0/1)\n\n### Second leg (left) – indices 9–13\n- **state[9]** left hip angle\n- **state[10]** left hip angular velocity\n- **state[11]** left knee angle\n- **state[12]** left knee angular velocity\n- **state[13]** left leg ground contact\n\n### Lidar – indices 14–23\n- **state[14–23]** ten lidar range fractions, each in [0.0, 1.0], sensing terrain ahead\n\n---\n\n## Action Space – 4D continuous actions\n\nEach action component is in [-1, 1], controlling motor torque of four joints:\n- **action[0]** right hip torque\n- **action[1]** right knee torque\n- **action[2]** left hip torque\n- **action[3]** left knee torque\n\n**Motor parameters:**\n- Max torque: 80 (MOTORS_TORQUE)\n- Hip speed: 4 (SPEED_HIP)\n- Knee speed: 6 (SPEED_KNEE)",
+          "env_code_info": "    def step(self, action: np.ndarray):\n        assert self.hull is not None\n\n        # self.hull.ApplyForceToCenter((0, 20), True) -- Uncomment this to receive a bit of stability help\n        control_speed = False  # Should be easier as well\n        if control_speed:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.clip(action[0], -1, 1))\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.clip(action[1], -1, 1))\n            self.joints[2].motorSpeed = float(SPEED_HIP * np.clip(action[2], -1, 1))\n            self.joints[3].motorSpeed = float(SPEED_KNEE * np.clip(action[3], -1, 1))\n        else:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.sign(action[0]))\n            self.joints[0].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[0]), 0, 1)\n            )\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.sign(action[1]))\n            self.joints[1].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[1]), 0, 1)\n            )\n            self.joints[2].motorSpeed = float(SPEED_HIP * np.sign(action[2]))\n            self.joints[2].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[2]), 0, 1)\n            )\n            self.joints[3].motorSpeed = float(SPEED_KNEE * np.sign(action[3]))\n            self.joints[3].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[3]), 0, 1)\n            )\n\n        self.world.Step(1.0 / FPS, 6 * 30, 2 * 30)\n\n        pos = self.hull.position\n        vel = self.hull.linearVelocity\n\n        for i in range(10):\n            self.lidar[i].fraction = 1.0\n            self.lidar[i].p1 = pos\n            self.lidar[i].p2 = (\n                pos[0] + math.sin(1.5 * i / 10.0) * LIDAR_RANGE,\n                pos[1] - math.cos(1.5 * i / 10.0) * LIDAR_RANGE,\n            )\n            self.world.RayCast(self.lidar[i], self.lidar[i].p1, self.lidar[i].p2)\n\n        state = [\n            self.hull.angle,  # Normal angles up to 0.5 here, but sure more is possible.\n            2.0 * self.hull.angularVelocity / FPS,\n            0.3 * vel.x * (VIEWPORT_W / SCALE) / FPS,  # Normalized to get -1..1 range\n            0.3 * vel.y * (VIEWPORT_H / SCALE) / FPS,\n            self.joints[0].angle,\n            # This will give 1.1 on high up, but it's still OK (and there should be spikes on hiting the ground, that's normal too)\n            self.joints[0].speed / SPEED_HIP,\n            self.joints[1].angle + 1.0,\n            self.joints[1].speed / SPEED_KNEE,\n            1.0 if self.legs[1].ground_contact else 0.0,\n            self.joints[2].angle,\n            self.joints[2].speed / SPEED_HIP,\n            self.joints[3].angle + 1.0,\n            self.joints[3].speed / SPEED_KNEE,\n            1.0 if self.legs[3].ground_contact else 0.0,\n        ]\n        state += [l.fraction for l in self.lidar]\n        assert len(state) == 24\n\n        self.scroll = pos.x - VIEWPORT_W / SCALE / 5\n\n        terminated = False\n        if self.game_over or pos[0] < 0:\n            terminated = True\n\n        if pos[0] > (TERRAIN_LENGTH - TERRAIN_GRASS) * TERRAIN_STEP:\n            terminated = True\n\n        # Your compute_reward function will be called here\n        reward, individual_reward = self.compute_reward(pos, action, state, terminated)\n\n        if self.render_mode == \"human\":\n            self.render()\n\n        return np.array(state, dtype=np.float32), reward, terminated, False, individual_reward\n",
+          "target_fitness": 300.0
+        },
+        "error": null,
+        "metadata": {
+          "tool_name": "get_global_info"
+        },
+        "execution_time": 0.0003898143768310547
+      },
+      "reason": "Invalid tool '', falling back"
+    },
+    {
+      "timestamp": 1772986574.8502219,
+      "iteration": 4,
+      "tool": "analyze_result",
+      "args": {
+        "exp_folder": "exp_001"
+      },
+      "result": {
+        "success": true,
+        "output": {
+          "exp_folder": "exp_001",
+          "llm_analysis": "### 1. 根本原因分析  \n| 维度 | 现状 | 影响 | 说明 |\n|------|------|------|------|\n| **前进奖励** | `forward_reward = state[2]`（[-5,5]） | 仅每步最高 +5，远低于累计前进距离的贡献 | 让“前进”对总奖励的占比过小，难以驱动 agent 快速前行 |\n| **能量惩罚** | `0.1 * Σ|a|` | 作用范围 0–0.6，和前进奖励相比不算大，但仍抑制大力度动作 | 过高的权重会让 agent 只做最小力度动作，导致速度慢 |\n| **稳定性惩罚** | `0.5 * |state[0]|` | 仅 0–2.5，无法强迫身体保持直立 | 低权重让 agent 容易倾斜或翻倒，正是导致 110/107 步长的原因 |\n| **地面奖励** | `0.05 * (state[8]+state[13])` | 极小（≤0.1） | 与前进奖励冲突，无法对“脚接地”形成有效激励 |\n| **掉落惩罚** | **无** | 训练时 agent 掉倒后仍能继续收集 reward | 直接导致 fitness 低、episode 长度大幅缩水 |\n| **总和** | 仅 5‑10 个量级 | 与 fitness（≈300）差距巨大 | 说明 reward shaping 与最终评估指标失配 |\n\n> **结论**：奖励函数中 *前进* 与 *保持直立* 的驱动力不足，且缺少 **掉落惩罚**，导致 agent 频繁翻倒、前进缓慢，平均 episode 长度仅 631/1600，fitness 仅 173.82。\n\n---\n\n### 2. 代码层面具体问题  \n| 代码行 | 问题 | 影响 | 建议改动 |\n|--------|------|------|----------|\n| `forward_reward = state[2]` | 直接使用未缩放的速度 | 前进贡献过小 | 乘以 10（或更大） |\n| `energy_penalty = 0.1 * sum(abs(a))` | 权重相对前进奖励偏大 | 过度抑制大力度动作 | 降至 0.01 或 0.02 |\n| `stability_penalty = 0.5 * abs(state[0])` | 权重不足 | 不能强迫保持直立 | 提升至 1.0 或 2.0 |\n| `ground_bonus = 0.05 * (state[8] + state[13])` | 权重过小，甚至与前进奖励冲突 | 无法激励脚接地 | 乘以 0.1 或 0.2 |\n| `return total_reward, components_dict` | **无掉落惩罚** | agent 掉倒后继续得到 reward | 追加 `if terminated: total_reward -= 10` |\n| `components_dict` | 未包含掉落信息 | 难以诊断 | 添加 `'fall': -10 if terminated else 0` |\n\n---\n\n### 3. 可直接执行的改进方案（3‑5 条）  \n\n1. **放大前进奖励**  \n   ```python\n   forward_reward = 10.0 * state[2]          # 之前: 1.0\n   ```\n   *效果*: 让前进速度对总奖励的占比提升 ~20 倍，显著鼓励 agent 加速。\n\n2. **降低能量惩罚**  \n   ```python\n   energy_penalty = 0.01 * sum(abs(a))      # 之前: 0.1\n   ```\n   *效果*: 允许 agent 使用更大力度动作，提升运动幅度。\n\n3. **提升稳定性惩罚**  \n   ```python\n   stability_penalty = 1.0 * abs(state[0])   # 之前: 0.5\n   ```\n   *效果*: 强化保持直立的成本，减少翻倒次数。\n\n4. **加强地面奖励**  \n   ```python\n   ground_bonus = 0.1 * (state[8] + state[13])   # 之前: 0.05\n   ```\n   *效果*: 让“脚接地”产生更明显的正向激励，配合前进奖励形成更稳定的步态。\n\n5. **加入掉落惩罚（和/或存活奖励）**  \n   ```python\n   if terminated:\n       total_reward -= 10.0                 # 大幅负奖励\n       components_dict['fall'] = -10.0\n   else:\n       components_dict['fall'] = 0.0\n\n   # 选做：每步存活奖励\n   total_reward += 0.1\n   ```\n   *效果*: 直接抑制掉落行为，鼓励 agent 维持平衡；存活奖励可进一步提升 episode 长度。\n\n> **实施顺序建议**：先放大前进奖励 + 降低能量惩罚，观察 episode 长度是否提升；随后加入稳定性惩罚；最后加入掉落惩罚与存活奖励。每一步可用 `tensorboard` 或 `wandb` 观察各组件的变化，确保奖励与 fitness 指标的正向关联。\n\n---\n\n### 4. 预期效果  \n- **Episode 长度**：从 631/1600 预计提升至 900+，甚至逼近 1600。  \n- **Fitness Score**：前进奖励放大、掉落惩罚明显，预计能突破 300 的目标。  \n- **行为稳定性**：更高的稳定性惩罚和地面奖励会让 agent 形成更规律的步态，减少随机翻倒。  \n\n> **小结**：奖励函数的“平衡”是关键。通过 **适当放大正向驱动**（前进、地面）并 **强化负向惩罚**（能量、稳定、掉落），可以让训练更贴合最终评估指标，快速提升 fitness。",
+          "llm_analysis_summary": "Root Causes:\n- 维度: 影响\n- 前进奖励: 仅每步最高 +5，远低于累计前进距离的贡献\n- 能量惩罚: a\n- 稳定性惩罚: state[0]\nSuggestions:\n- 放大前进奖励\n- 降低能量惩罚\n- 提升稳定性惩罚",
+          "metrics": {
+            "avg_fitness": 173.82361675332018,
+            "avg_reward": 277.92592252405007,
+            "avg_episode_length": 631.4
+          }
+        },
+        "error": null,
+        "metadata": {
+          "tool_name": "analyze_result"
+        },
+        "execution_time": 25.163275003433228
+      },
+      "reason": "Analyze the current best experiment to identify strengths, weaknesses, and actionable improvements before modifying the reward function."
+    },
+    {
+      "timestamp": 1772989836.0766232,
+      "iteration": 5,
+      "tool": "train_model",
+      "args": {
+        "compute_reward": "def compute_reward(self, pos, action, state, terminated):\n    # 1. Forward progress reward (state[2] is normalized horizontal velocity)\n    forward_reward = state[2] * 1.2  # slightly amplified\n\n    # 2. Energy penalty: sum of absolute action torques (scaled)\n    energy_penalty = 0.05 * sum(abs(a) for a in action)\n\n    # 3. Stability penalty: deviation from upright hull angle (state[0])\n    hull_angle = state[0]\n    stability_penalty = 0.4 * abs(hull_angle)\n\n    # 4. Ground contact bonus: encourage legs on ground (state[8], state[13])\n    ground_bonus = 0.1 * (state[8] + state[13])\n\n    # Combine\n    total_reward = forward_reward - energy_penalty - stability_penalty + ground_bonus\n\n    # Components dict for analysis\n    components_dict = {\n        'forward': forward_reward,\n        'energy': -energy_penalty,\n        'stability': -stability_penalty,\n        'ground': ground_bonus\n    }\n    return total_reward, components_dict"
+      },
+      "result": {
+        "success": true,
+        "output": {
+          "exp_folder": "exp_002",
+          "avg_reward": 564.780413039081,
+          "avg_fitness": 322.07005177775085,
+          "status": "success"
+        },
+        "error": null,
+        "metadata": {
+          "tool_name": "train_model"
+        },
+        "execution_time": 3247.466183900833
+      },
+      "reason": "Applying modest weight adjustments to increase forward reward, reduce energy penalty, and slightly boost stability and ground bonuses while keeping the reward scale comparable to the baseline."
+    }
+  ],
+  "experiments": [
+    {
+      "name": "exp_001",
+      "timestamp": 1772986537.7831314,
+      "fitness": 173.82361675332018,
+      "reward": 277.92592252405007,
+      "metadata": {
+        "timesteps": null,
+        "seed": null
+      }
+    },
+    {
+      "name": "exp_002",
+      "timestamp": 1772989836.0779023,
+      "fitness": 322.07005177775085,
+      "reward": 564.780413039081,
+      "metadata": {
+        "timesteps": null,
+        "seed": null
+      }
+    }
+  ],
+  "reflections": [],
+  "iteration_counter": 5,
+  "cached_context": {
+    "global_info": {
+      "total_experiments": 0,
+      "experiment_history": [],
+      "best_fitness": -Infinity,
+      "best_exp_folder": null,
+      "task_description": "# BipedalWalker-v3 Environment - Complete Task Description\n\n## Environment Overview\n\nBipedalWalker-v3 is a classic reinforcement learning environment. The goal is to train a biped robot to walk forward.\n\n**Environment variants:**\n- **Normal:** mildly uneven terrain\n- **Hardcore:** ladders, stumps, pits, and other obstacles\n\n**Success criteria:**\n- Normal: score ≥ 300 within 1600 steps\n- Hardcore: score ≥ 300 within 2000 steps\n\n**This project uses:** Normal (BipedalWalker-v3)\n\n---\n\n## Observation Space – 24-dimensional vector\n\nThe observation is a 24D continuous vector that captures posture, velocities, joint states, and terrain sensing:\n\n### Hull state (indices 0–3)\n- **state[0]** hull angle (rad), range [-π, π]; 0 = level\n- **state[1]** hull angular velocity, range [-5.0, 5.0] (normalized)\n- **state[2]** horizontal velocity ⭐ key metric, range [-5.0, 5.0]; forward (right) speed, normalized\n- **state[3]** vertical velocity, range [-5.0, 5.0] (normalized)\n\n### First leg (right) – indices 4–8\n- **state[4]** right hip angle, range [-π, π]\n- **state[5]** right hip angular velocity, range [-5.0, 5.0]\n- **state[6]** right knee angle, range [-π, π]\n- **state[7]** right knee angular velocity, range [-5.0, 5.0]\n- **state[8]** right leg ground contact (0/1)\n\n### Second leg (left) – indices 9–13\n- **state[9]** left hip angle\n- **state[10]** left hip angular velocity\n- **state[11]** left knee angle\n- **state[12]** left knee angular velocity\n- **state[13]** left leg ground contact\n\n### Lidar – indices 14–23\n- **state[14–23]** ten lidar range fractions, each in [0.0, 1.0], sensing terrain ahead\n\n---\n\n## Action Space – 4D continuous actions\n\nEach action component is in [-1, 1], controlling motor torque of four joints:\n- **action[0]** right hip torque\n- **action[1]** right knee torque\n- **action[2]** left hip torque\n- **action[3]** left knee torque\n\n**Motor parameters:**\n- Max torque: 80 (MOTORS_TORQUE)\n- Hip speed: 4 (SPEED_HIP)\n- Knee speed: 6 (SPEED_KNEE)",
+      "env_code_info": "    def step(self, action: np.ndarray):\n        assert self.hull is not None\n\n        # self.hull.ApplyForceToCenter((0, 20), True) -- Uncomment this to receive a bit of stability help\n        control_speed = False  # Should be easier as well\n        if control_speed:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.clip(action[0], -1, 1))\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.clip(action[1], -1, 1))\n            self.joints[2].motorSpeed = float(SPEED_HIP * np.clip(action[2], -1, 1))\n            self.joints[3].motorSpeed = float(SPEED_KNEE * np.clip(action[3], -1, 1))\n        else:\n            self.joints[0].motorSpeed = float(SPEED_HIP * np.sign(action[0]))\n            self.joints[0].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[0]), 0, 1)\n            )\n            self.joints[1].motorSpeed = float(SPEED_KNEE * np.sign(action[1]))\n            self.joints[1].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[1]), 0, 1)\n            )\n            self.joints[2].motorSpeed = float(SPEED_HIP * np.sign(action[2]))\n            self.joints[2].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[2]), 0, 1)\n            )\n            self.joints[3].motorSpeed = float(SPEED_KNEE * np.sign(action[3]))\n            self.joints[3].maxMotorTorque = float(\n                MOTORS_TORQUE * np.clip(np.abs(action[3]), 0, 1)\n            )\n\n        self.world.Step(1.0 / FPS, 6 * 30, 2 * 30)\n\n        pos = self.hull.position\n        vel = self.hull.linearVelocity\n\n        for i in range(10):\n            self.lidar[i].fraction = 1.0\n            self.lidar[i].p1 = pos\n            self.lidar[i].p2 = (\n                pos[0] + math.sin(1.5 * i / 10.0) * LIDAR_RANGE,\n                pos[1] - math.cos(1.5 * i / 10.0) * LIDAR_RANGE,\n            )\n            self.world.RayCast(self.lidar[i], self.lidar[i].p1, self.lidar[i].p2)\n\n        state = [\n            self.hull.angle,  # Normal angles up to 0.5 here, but sure more is possible.\n            2.0 * self.hull.angularVelocity / FPS,\n            0.3 * vel.x * (VIEWPORT_W / SCALE) / FPS,  # Normalized to get -1..1 range\n            0.3 * vel.y * (VIEWPORT_H / SCALE) / FPS,\n            self.joints[0].angle,\n            # This will give 1.1 on high up, but it's still OK (and there should be spikes on hiting the ground, that's normal too)\n            self.joints[0].speed / SPEED_HIP,\n            self.joints[1].angle + 1.0,\n            self.joints[1].speed / SPEED_KNEE,\n            1.0 if self.legs[1].ground_contact else 0.0,\n            self.joints[2].angle,\n            self.joints[2].speed / SPEED_HIP,\n            self.joints[3].angle + 1.0,\n            self.joints[3].speed / SPEED_KNEE,\n            1.0 if self.legs[3].ground_contact else 0.0,\n        ]\n        state += [l.fraction for l in self.lidar]\n        assert len(state) == 24\n\n        self.scroll = pos.x - VIEWPORT_W / SCALE / 5\n\n        terminated = False\n        if self.game_over or pos[0] < 0:\n            terminated = True\n\n        if pos[0] > (TERRAIN_LENGTH - TERRAIN_GRASS) * TERRAIN_STEP:\n            terminated = True\n\n        # Your compute_reward function will be called here\n        reward, individual_reward = self.compute_reward(pos, action, state, terminated)\n\n        if self.render_mode == \"human\":\n            self.render()\n\n        return np.array(state, dtype=np.float32), reward, terminated, False, individual_reward\n",
+      "target_fitness": 300.0
+    }
+  }
+}

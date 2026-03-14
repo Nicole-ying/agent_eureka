@@ -1,0 +1,97 @@
+{
+  "exp_folder": "exp_007",
+  "analysis_method": "evidence-hypothesis-action",
+  "llm_analysis": {
+    "evidence": [
+      "avg_reward (3677.70) is dominated by forward_reward mean (4443.96) while hull_penalty mean is only -666.26",
+      "termination_penalty is always -100.0 across all episodes, indicating every episode ends due to termination",
+      "episode_lengths are far below the maximum (avg 154.5 / 2000), showing frequent early falls",
+      "reward_components show forward_reward values consistently higher than the absolute hull penalties"
+    ],
+    "hypotheses": [
+      "The agent falls early because the forward speed reward is too large relative to the penalty for hull tilt, encouraging aggressive but unstable walking.",
+      "The current hull penalty coefficient (-20) is insufficient to deter excessive tilting that leads to termination.",
+      "A fixed termination penalty of -100 does not adequately counterbalance the high forward reward, so the policy prioritizes speed over stability."
+    ],
+    "action_plan": [
+      {
+        "change": "Increase hull_penalty coefficient from -20.0 to -50.0",
+        "rationale": "Strongly discourage large hull tilts, making the agent prioritize stability.",
+        "expected_signal": "Hull_penalty mean should become more negative; episode lengths should increase; forward_reward may slightly decrease."
+      },
+      {
+        "change": "Reduce forward_reward scaling from 100.0 to 80.0",
+        "rationale": "Lower the incentive for high-speed walking that causes instability.",
+        "expected_signal": "Forward_reward mean should drop; hull_penalty mean may also reduce; episode lengths should increase."
+      }
+    ],
+    "guardrails": [
+      "Do not remove the forward_reward component entirely, as progress along the track is essential.",
+      "Avoid setting penalty coefficients that cause reward values to explode or become dominated by a single component.",
+      "Do not add new reward terms that could be exploited to achieve high reward without genuine task completion."
+    ],
+    "confidence": "medium"
+  },
+  "llm_analysis_raw": "{\n  \"evidence\": [\n    \"avg_reward (3677.70) is dominated by forward_reward mean (4443.96) while hull_penalty mean is only -666.26\",\n    \"termination_penalty is always -100.0 across all episodes, indicating every episode ends due to termination\",\n    \"episode_lengths are far below the maximum (avg 154.5 / 2000), showing frequent early falls\",\n    \"reward_components show forward_reward values consistently higher than the absolute hull penalties\"\n  ],\n  \"hypotheses\": [\n    \"The agent falls early because the forward speed reward is too large relative to the penalty for hull tilt, encouraging aggressive but unstable walking.\",\n    \"The current hull penalty coefficient (-20) is insufficient to deter excessive tilting that leads to termination.\",\n    \"A fixed termination penalty of -100 does not adequately counterbalance the high forward reward, so the policy prioritizes speed over stability.\"\n  ],\n  \"action_plan\": [\n    {\n      \"change\": \"Increase hull_penalty coefficient from -20.0 to -50.0\",\n      \"rationale\": \"Strongly discourage large hull tilts, making the agent prioritize stability.\",\n      \"expected_signal\": \"Hull_penalty mean should become more negative; episode lengths should increase; forward_reward may slightly decrease.\"\n    },\n    {\n      \"change\": \"Reduce forward_reward scaling from 100.0 to 80.0\",\n      \"rationale\": \"Lower the incentive for high-speed walking that causes instability.\",\n      \"expected_signal\": \"Forward_reward mean should drop; hull_penalty mean may also reduce; episode lengths should increase.\"\n    }\n  ],\n  \"guardrails\": [\n    \"Do not remove the forward_reward component entirely, as progress along the track is essential.\",\n    \"Avoid setting penalty coefficients that cause reward values to explode or become dominated by a single component.\",\n    \"Do not add new reward terms that could be exploited to achieve high reward without genuine task completion.\"\n  ],\n  \"confidence\": \"medium\"\n}",
+  "llm_analysis_summary": "Evidence:\n- avg_reward (3677.70) is dominated by forward_reward mean (4443.96) while hull_penalty mean is only -666.26\n- termination_penalty is always -100.0 across all episodes, indicating every episode ends due to termination\n- episode_lengths are far below the maximum (avg 154.5 / 2000), showing frequent early falls\nHypotheses:\n- The agent falls early because the forward speed reward is too large relative to the penalty for hull tilt, encouraging aggressive but unstable walking.\n- The current hull penalty coefficient (-20) is insufficient to deter excessive tilting that leads to termination.\n- A fixed termination penalty of -100 does not adequately counterbalance the high forward reward, so the policy prioritizes speed over stability.\nAction Plan:\n- Increase hull_penalty coefficient from -20.0 to -50.0 | 理由: Strongly discourage large hull tilts, making the agent prioritize stability. | 预期信号: Hull_penalty mean should become more negative; episode lengths should increase; forward_reward may slightly decrease.\n- Reduce forward_reward scaling from 100.0 to 80.0 | 理由: Lower the incentive for high-speed walking that causes instability. | 预期信号: Forward_reward mean should drop; hull_penalty mean may also reduce; episode lengths should increase.\nGuardrails:\n- Do not remove the forward_reward component entirely, as progress along the track is essential.\n- Avoid setting penalty coefficients that cause reward values to explode or become dominated by a single component.\n- Do not add new reward terms that could be exploited to achieve high reward without genuine task completion.\nConfidence: medium",
+  "reflection_summary": "Evidence:\n- avg_reward (3677.70) is dominated by forward_reward mean (4443.96) while hull_penalty mean is only -666.26\n- termination_penalty is always -100.0 across all episodes, indicating every episode ends due to termination\n- episode_lengths are far below the maximum (avg 154.5 / 2000), showing frequent early falls\nHypotheses:\n- The agent falls early because the forward speed reward is too large relative to the penalty for hull tilt, encouraging aggressive but unstable walking.\n- The current hull penalty coefficient (-20) is insufficient to deter excessive tilting that leads to termination.\n- A fixed termination penalty of -100 does not adequately counterbalance the high forward reward, so the policy prioritizes speed over stability.\nAction Plan:\n- Increase hull_penalty coefficient from -20.0 to -50.0 | 理由: Strongly discourage large hull tilts, making the agent prioritize stability. | 预期信号: Hull_penalty mean should become more negative; episode lengths should increase; forward_reward may slightly decrease.\n- Reduce forward_reward scaling from 100.0 to 80.0 | 理由: Lower the incentive for high-speed walking that causes instability. | 预期信号: Forward_reward mean should drop; hull_penalty mean may also reduce; episode lengths should increase.\nGuardrails:\n- Do not remove the forward_reward component entirely, as progress along the track is essential.\n- Avoid setting penalty coefficients that cause reward values to explode or become dominated by a single component.\n- Do not add new reward terms that could be exploited to achieve high reward without genuine task completion.\nConfidence: medium",
+  "metrics": {
+    "avg_fitness": -80.02581993013919,
+    "avg_reward": 3677.7038086992106,
+    "avg_episode_length": 154.5,
+    "diagnostics": {},
+    "reward_components": {
+      "forward_reward": {
+        "values": [
+          3704.31,
+          2905.77,
+          3965.35,
+          3622.03,
+          4842.64,
+          5381.73,
+          6548.77,
+          5284.01,
+          4176.48,
+          4008.5
+        ],
+        "max": 6548.77,
+        "mean": 4443.96,
+        "min": 2905.77
+      },
+      "hull_penalty": {
+        "values": [
+          -577.72,
+          -431.87,
+          -788.63,
+          -757.67,
+          -703.64,
+          -735.87,
+          -1065.27,
+          -613.23,
+          -403.34,
+          -585.33
+        ],
+        "max": -403.34,
+        "mean": -666.26,
+        "min": -1065.27
+      },
+      "termination_penalty": {
+        "values": [
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0,
+          -100.0
+        ],
+        "max": -100.0,
+        "mean": -100.0,
+        "min": -100.0
+      }
+    }
+  }
+}

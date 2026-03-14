@@ -1,11 +1,4 @@
-"""
-趋势分析与智能回退工具
-
-根据实验历史自动判断：
-1. 最近N次实验的趋势（进步/退步）
-2. 如果持续退步，建议回退到历史最佳实验
-3. 提供数据驱动的改进建议
-"""
+"""研究严格版趋势分析与结构化反思工具。"""
 
 import os
 import json
@@ -95,17 +88,9 @@ class AnalyzeTrendTool(BaseTool):
             "rollback_recommendation": should_rollback
         }
         
-        # 读取最佳实验的代码
-        if should_rollback['should_rollback']:
-            best_exp_folder = all_time_best['exp_folder']
-            code_path = os.path.join(
-                config.EXPERIMENT_ROOT,
-                best_exp_folder,
-                "compute_reward.py"
-            )
-            if os.path.exists(code_path):
-                with open(code_path, 'r') as f:
-                    should_rollback['best_reward_code'] = f.read()
+        reflection_plan = self._build_reflection_plan(analysis, recent_df)
+        analysis["reflection_plan"] = reflection_plan
+        analysis["reflection_summary"] = self._build_reflection_summary(reflection_plan)
         
         print(f"\n{'='*60}")
         print(f"📊 实验趋势分析")
@@ -198,6 +183,61 @@ class AnalyzeTrendTool(BaseTool):
             "gap": float(gap) if gap > 0 else 0.0
         }
 
+    def _build_reflection_plan(self, analysis: Dict[str, Any], recent_df: pd.DataFrame) -> Dict[str, Any]:
+        trend = analysis.get("trend", {})
+        rollback = analysis.get("rollback_recommendation", {})
+
+        evidence = [
+            f"recent_mean_fitness={trend.get('recent_mean', 0.0):.2f}",
+            f"recent_best_fitness={trend.get('recent_best', 0.0):.2f}",
+            f"trend_direction={trend.get('direction', 'unknown')}",
+        ]
+
+        hypotheses = []
+        if trend.get("direction") == "declining":
+            hypotheses.append("Recent mutations are degrading reward quality faster than they explore useful variants.")
+        elif trend.get("direction") == "unstable":
+            hypotheses.append("Mutation step size is too large; search lacks local attribution.")
+        else:
+            hypotheses.append("Current search direction may still be useful, but changes should remain local and attributable.")
+
+        action_plan = []
+        if rollback.get("should_rollback"):
+            action_plan.append({
+                "change": f"Use {rollback.get('rollback_to')} as an explicit comparison baseline before another mutation.",
+                "rationale": rollback.get("reason", ""),
+                "expected_signal": "The next proposal should reduce variance and recover recent fitness.",
+            })
+        action_plan.append({
+            "change": "Limit the next reward revision to 1-2 local changes.",
+            "rationale": "Small mutations preserve attribution across experiments.",
+            "expected_signal": "If the hypothesis is correct, fitness direction becomes easier to interpret.",
+        })
+
+        guardrails = [
+            "Do not rewrite the full reward function in one step.",
+            "Do not chase higher reward scale when fitness is flat or declining.",
+        ]
+
+        return {
+            "method": "trend-evidence-to-mutation-constraints",
+            "evidence": evidence,
+            "hypotheses": hypotheses,
+            "action_plan": action_plan[:3],
+            "guardrails": guardrails,
+            "confidence": "medium" if len(recent_df) >= 3 else "low",
+        }
+
+    def _build_reflection_summary(self, reflection: Dict[str, Any]) -> str:
+        lines = ["Trend Reflection:"]
+        for item in (reflection.get("evidence") or [])[:3]:
+            lines.append(f"- {item}")
+        for item in (reflection.get("hypotheses") or [])[:2]:
+            lines.append(f"- 假设: {item}")
+        for item in (reflection.get("action_plan") or [])[:2]:
+            lines.append(f"- 下一步: {item.get('change', '')}")
+        return "\n".join(lines)
+
 
 class SmartReflectionTool(BaseTool):
     """
@@ -236,17 +276,20 @@ class SmartReflectionTool(BaseTool):
         trend_tool = AnalyzeTrendTool()
         trend_analysis = trend_tool._execute(window_size=5)
         
-        # 3. 综合建议
-        recommendations = self._generate_recommendations(
-            single_analysis,
-            trend_analysis
-        )
+        structured_reflection = self._generate_structured_reflection(single_analysis, trend_analysis)
+        recommendations = [
+            item.get("change", "")
+            for item in structured_reflection.get("action_plan", [])
+            if item.get("change")
+        ]
         
         result = {
             "exp_folder": exp_folder,
             "single_experiment_analysis": single_analysis,
             "trend_analysis": trend_analysis,
-            "recommendations": recommendations
+            "recommendations": recommendations,
+            "structured_reflection": structured_reflection,
+            "reflection_summary": self._build_structured_reflection_summary(structured_reflection),
         }
         
         # 保存综合分析
@@ -264,40 +307,62 @@ class SmartReflectionTool(BaseTool):
         
         return result
     
-    def _generate_recommendations(
+    def _generate_structured_reflection(
         self,
         single: Dict[str, Any],
         trend: Dict[str, Any]
-    ) -> List[str]:
-        """生成综合改进建议"""
-        recommendations = []
-        
-        # 基于趋势的建议
-        if trend.get('rollback_recommendation', {}).get('should_rollback'):
-            recommendations.append(
-                f"⚠️ 性能持续下降，建议回退到 {trend['rollback_recommendation']['rollback_to']} 并在此基础上微调"
-            )
-        
-        # 基于单个实验的建议
-        fitness = single.get('metrics', {}).get('avg_fitness', 0)
-        
-        if fitness < -50:
-            recommendations.append(
-                "奖励函数可能与任务目标不一致，建议重新审视组件设计"
-            )
-        elif fitness < 100:
-            recommendations.append(
-                "奖励函数方向基本正确，建议调整权重参数"
-            )
-        else:
-            recommendations.append(
-                "性能良好，可以进行细微优化或添加新的奖励组件"
-            )
-        
-        # 趋势相关建议
-        if trend.get('trend', {}).get('direction') == 'unstable':
-            recommendations.append(
-                "实验结果波动较大，建议减小权重调整幅度，采用更保守的迭代策略"
-            )
-        
-        return recommendations
+    ) -> Dict[str, Any]:
+        single_reflection = single.get("llm_analysis", {}) if isinstance(single, dict) else {}
+        trend_reflection = trend.get("reflection_plan", {}) if isinstance(trend, dict) else {}
+
+        evidence = []
+        evidence.extend(single_reflection.get("evidence", []) if isinstance(single_reflection, dict) else [])
+        evidence.extend(trend_reflection.get("evidence", []) if isinstance(trend_reflection, dict) else [])
+
+        hypotheses = []
+        hypotheses.extend(single_reflection.get("hypotheses", []) if isinstance(single_reflection, dict) else [])
+        hypotheses.extend(trend_reflection.get("hypotheses", []) if isinstance(trend_reflection, dict) else [])
+
+        action_plan = []
+        action_plan.extend(single_reflection.get("action_plan", []) if isinstance(single_reflection, dict) else [])
+        action_plan.extend(trend_reflection.get("action_plan", []) if isinstance(trend_reflection, dict) else [])
+
+        guardrails = []
+        guardrails.extend(single_reflection.get("guardrails", []) if isinstance(single_reflection, dict) else [])
+        guardrails.extend(trend_reflection.get("guardrails", []) if isinstance(trend_reflection, dict) else [])
+        guardrails.extend([
+            "Treat fitness as a held-out preference signal, not a code template to imitate.",
+            "Use historical best experiments as baselines for comparison, not as exact code to copy blindly.",
+        ])
+
+        return {
+            "method": "evidence-hypothesis-minimal-change",
+            "evidence": self._dedup_strings(evidence)[:6],
+            "hypotheses": self._dedup_strings(hypotheses)[:5],
+            "action_plan": action_plan[:3],
+            "guardrails": self._dedup_strings(guardrails)[:5],
+            "confidence": single_reflection.get("confidence") or trend_reflection.get("confidence") or "medium",
+        }
+
+    def _build_structured_reflection_summary(self, reflection: Dict[str, Any]) -> str:
+        lines = ["Structured Reflection:"]
+        for item in (reflection.get("evidence") or [])[:2]:
+            lines.append(f"- 证据: {item}")
+        for item in (reflection.get("hypotheses") or [])[:2]:
+            lines.append(f"- 假设: {item}")
+        for item in (reflection.get("action_plan") or [])[:2]:
+            lines.append(f"- 计划: {item.get('change', '')}")
+        for item in (reflection.get("guardrails") or [])[:2]:
+            lines.append(f"- 约束: {item}")
+        return "\n".join(lines)
+
+    def _dedup_strings(self, values: List[str]) -> List[str]:
+        seen = set()
+        output = []
+        for value in values:
+            text = str(value).strip()
+            if not text or text in seen:
+                continue
+            seen.add(text)
+            output.append(text)
+        return output
